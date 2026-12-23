@@ -4,7 +4,7 @@ import shutil
 import zipfile
 from pathlib import Path
 
-from .config import Archive
+from ..config import Archive
 
 
 def send(run_dir: Path, settings: Archive) -> Path | None:

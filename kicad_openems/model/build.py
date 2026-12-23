@@ -10,11 +10,11 @@ from typing import Any
 
 import numpy as np
 
-from .board import Board, Pad, Point
-from .config import Config
+from ..board import Board, Pad, Point
+from ..board.stackup import Stackup
+from ..config import Config
 from .geometry import Grid, Region, grid_of, octagon, region_of, strip
 from .nets import Driver, Port
-from .stackup import Stackup
 
 # Where shapes overlap, the higher priority wins.
 DIELECTRIC, PLANE, ANTIPAD, COPPER, VIA, PACKAGE, PORT = 1, 10, 20, 30, 40, 50, 60

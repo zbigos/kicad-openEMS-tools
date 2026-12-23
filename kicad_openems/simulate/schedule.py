@@ -8,11 +8,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
-from . import archive, fields, results
-from .board import Board
-from .config import Config
-from .nets import Driver
-from .runs import Job, collect, last_time
+from .. import results
+from ..board import Board
+from ..config import Config
+from ..model.nets import Driver
+from ..results import fields
+from . import archive
+from .jobs import Job, collect, last_time
 
 POLL_SECONDS = 1.0
 Say = Callable[[str], None]

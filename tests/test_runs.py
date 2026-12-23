@@ -5,9 +5,10 @@ import zipfile
 import pytest
 
 from helpers import fake_run, small_config
-from kicad_openems import archive, board, config, results, schedule
+from kicad_openems import board, config, results
 from kicad_openems.config import Archive
-from kicad_openems.runs import collect, jobs_of, read_probe
+from kicad_openems.simulate import archive, schedule
+from kicad_openems.simulate.jobs import collect, jobs_of, read_probe
 
 
 def pulse(t, delay):

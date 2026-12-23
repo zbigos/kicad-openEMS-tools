@@ -3,11 +3,11 @@ import numpy as np
 import pytest
 
 from helpers import small_config
-from kicad_openems import fields
+from kicad_openems.results import fields
 from kicad_openems.board import load as load_board
 from kicad_openems.cli import main
 from kicad_openems.config import load as load_config
-from kicad_openems.runs import jobs_of
+from kicad_openems.simulate.jobs import jobs_of
 
 h5py = pytest.importorskip("h5py")
 

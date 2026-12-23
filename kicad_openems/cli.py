@@ -5,12 +5,13 @@ import sys
 from importlib.util import find_spec
 from pathlib import Path
 
-from . import results, schedule
+from . import results
 from .board import Board
 from .board import load as load_board
 from .config import Config
 from .config import load as load_config
-from .runs import Job, jobs_of
+from .simulate import schedule
+from .simulate.jobs import Job, jobs_of
 
 BYTES_PER_CELL = 120                 # measured with openEMS 0.37, including the operator build
 
@@ -121,6 +122,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def cmd_solve(args: argparse.Namespace) -> int:
-    from .solve import solve
+    from .simulate.solve import solve
     solve(args.config, args.job, args.folder, args.threads, args.drivers)
     return 0

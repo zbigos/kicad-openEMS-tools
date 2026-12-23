@@ -9,8 +9,8 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
-from .model import Model
-from .runs import Job
+from ..model.build import Model
+from ..simulate.jobs import Job
 
 Dump = tuple[NDArray[np.float64], NDArray[np.float32]]
 

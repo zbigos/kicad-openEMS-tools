@@ -1,7 +1,7 @@
 """Heights of the copper layers. The top copper is just below z = 0 and z falls towards the bottom (mm)."""
 from dataclasses import dataclass
 
-from .board import Layer
+from .reader import Layer
 
 
 @dataclass

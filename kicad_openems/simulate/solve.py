@@ -2,10 +2,10 @@
 import os
 from pathlib import Path
 
-from .board import load as load_board
-from .config import load as load_config
-from .model import build
-from .runs import jobs_of
+from ..board import load as load_board
+from ..config import load as load_config
+from ..model.build import build
+from .jobs import jobs_of
 
 
 def solve(config_path: str, job_name: str, folder: str, threads: int, driver_names: list[str]) -> None:
