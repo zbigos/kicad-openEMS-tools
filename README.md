@@ -9,13 +9,12 @@ draw by hand.
 ![The example board, a driven trace, and what its neighbours pick up](docs/img/three_traces.png)
 
 **On this page:** [quick start](#quick-start) · [your own board](#your-own-board) · [results](#results) ·
-[long jobs](#long-jobs) · [why it is fast](#why-it-is-fast) · [what is simulated](#what-is-simulated) ·
-[split planes](#split-planes) · [limits](#limits)
+[long jobs](#long-jobs) · [why it is fast](#why-it-is-fast) · [accuracy](#accuracy) ·
+[what is simulated](#what-is-simulated) · [split planes](#split-planes) · [limits](#limits)
 
 ## Quick start
 
-openEMS is built from source, with one small patch that makes this kind of model much faster to set up. On Ubuntu,
-Debian or WSL:
+openEMS is built from source. On Ubuntu, Debian or WSL:
 
 ```bash
 sudo apt install build-essential cmake git libhdf5-dev libvtk9-dev libboost-all-dev libcgal-dev \
@@ -25,10 +24,10 @@ tools/install_openems.sh                       # into ~/opt/openEMS, about 4 min
 source ~/opt/openEMS/venv/bin/activate
 ```
 
-If you already have openEMS from a source checkout, `SRC=path/to/openEMS-Project tools/install_openems.sh PREFIX`
-patches and rebuilds that one.
+If you already have openEMS 0.37 with its Python module, `pip install -e .` in that Python is enough.
 
-Then run the example, three traces on a four-layer board. It takes under a minute:
+Then run the example, three traces on a four-layer board. It takes about a minute
+and a half on two cores:
 
 ```console
 $ kicad-openems run examples/three_traces/config.yaml
@@ -39,9 +38,9 @@ done   traces/forward/A, 10 s left in this batch
 ...
 $ kicad-openems show examples/three_traces/config.yaml
 traces/forward/A: should settle at 0.6000
-  A.U1.1                   settles at +0.5985, peak 0.5106
-  A.U2.1                   settles at +0.5985, peak 0.5111
-  B.U1.2                   settles at +0.0001, peak 0.0506
+  A.U1.1                   settles at +0.5985, peak 0.4417
+  A.U2.1                   settles at +0.5985, peak 0.5158
+  B.U1.2                   settles at +0.0000, peak 0.0511
 ...
 ```
 
@@ -53,7 +52,7 @@ traces/forward/A: should settle at 0.6000
 board: my_board.kicad_pcb
 planes: [In1.Cu, In3.Cu]               # copper layers that are solid ground
 ac_ground: 'GND|\+.*|.*VTT.*'          # nets that are ground for AC: ground and decoupled supplies
-mesh: {xy_mm: 0.04}                    # a third of the narrowest trace, or less
+mesh: {xy_mm: 0.04}                    # a third of the narrowest trace, or less; `plan` suggests a value
 
 groups:
   byte0:
@@ -110,28 +109,42 @@ After changing the config or the board, delete the affected folders in `work/run
 
 ## Why it is fast
 
-Before its first timestep, openEMS works out the material at every mesh edge. For a routed board that took longer than
-you would like, in two ways that are both dealt with here:
+Before its first timestep, openEMS works out the material at every mesh edge. For a routed board that used to take
+longer than the simulation itself. Two things help:
 
-1. **The patch.** openEMS skips shapes that are nowhere near an edge, but not polygons, because their bounding box was
-   marked as inaccurate. A board is mostly polygons. `patches/csxcad-polygon-bounding-box.patch` changes that one word.
+1. **Copper as boxes.** openEMS checks every polygon against every edge of the mesh, wherever it is, but skips boxes that
+   are nowhere near. So tracks, pads and zones are snapped to the mesh here and handed over as boxes.
 2. **Shared builds.** All drivers of a scenario use one build. They are excited one after the other in a single
    simulation, and the recording is cut into one run per driver. `--batch N` limits how many share a build.
 
 | One byte lane of a DDR3 board, 3.6 Mcells, 2 cores | Setup | For 10 runs |
 |---|---|---|
-| Stock openEMS 0.37 | 523 s | 87 min |
-| With the patch | 31.5 s | 5 min |
-| With the patch and a shared build | 31.5 s | 32 s |
+| Polygons, one build per run | 523 s | 87 min |
+| Boxes | 25 s | 4 min |
+| Boxes and a shared build | 25 s | 25 s |
 
-The solving itself takes as long as before. Neither step changes the results: the patched build produces the same
-operator, and a test compares shared with separate builds.
+The solving itself takes as long as before.
+
+## Accuracy
+
+[examples/impedance](examples/impedance) simulates a plain trace over a plane and compares it with the textbook:
+
+```console
+$ kicad-openems run examples/impedance/config.yaml && python examples/impedance/check.py
+            simulated  textbook
+impedance     49.4       49.9  ohm   -1.0 %
+er_eff        3.23       3.27        -1.2 %
+```
+
+The mesh decides how close you get. A trace can only be a whole number of cells wide, so with 5 to 8 cells of arbitrary
+size the impedance was off by up to 6 %. `kicad-openems plan` says how many cells your tracks are, and which `xy_mm`
+makes it a whole number.
 
 ## What is simulated
 
 | | |
 |---|---|
-| Copper | tracks, arcs and pads of the group's nets, without thickness or loss |
+| Copper | tracks, arcs and pads of the group's nets, without loss. It has no thickness in the model, and is made slightly wider to make up for that |
 | Dielectrics | from the stackup, with loss |
 | Planes | solid sheets over the whole region, with a clearance around every signal via; or the board's own copper, below |
 | Vias | between the layers they join on the board, blind and buried ones too. AC-ground vias tie the planes together |
@@ -152,7 +165,7 @@ Now the filled zones of the board are used, with their splits, slots and islands
 other layers. Capacitors between two AC-ground nets (`C1`, `C2`, ...) join them, as they do on the board. Fill all zones
 in KiCad (B) and save before you run it.
 
-In the example board, a 0.6 mm split under A and B raises the far-end crosstalk between them by about 60 %.
+In the example board, a 0.6 mm split under A and B raises the far-end crosstalk between them by about 80 %.
 
 ## Limits
 

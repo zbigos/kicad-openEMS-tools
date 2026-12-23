@@ -1,20 +1,21 @@
 """Build the openEMS model of a group: dielectrics, planes, vias, copper, packages and loads.
 
-Copper has no thickness and is lossless. Planes are solid sheets, or with real_planes the filled zones of the board,
-with a clearance around every via that passes. Each part gets a ground sheet just above its pads, tied to ground at its
-ground pads, and every load sits between a pad and that sheet, which is about where the package really is.
+Copper has no thickness and is lossless; copper.py makes up for the thickness. Planes are solid sheets, or with
+real_planes the filled zones of the board, with a clearance around every via that passes. Each part gets a ground sheet
+just above its pads, tied to ground at its ground pads, and every load sits between a pad and that sheet, which is about
+where the package really is.
 """
 import math
-import re
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 
-from ..board import Board, Pad, Point, Pour, Via
+from ..board import Board, Pad, Pour, Via
 from ..board.stackup import Stackup, level
 from ..config import Config
-from .geometry import Grid, Region, grid_of, octagon, region_of, strip
+from . import copper
+from .geometry import Grid, Region, grid_of, region_of
 from .nets import Driver, Port
 from .planes import connects, ground_pours, left_out, split_crossings
 
@@ -52,7 +53,10 @@ class Model:
         if empty := [name for name in config.planes if config.real_planes and name not in {p.layer for p in pours}]:
             raise ModelError(f"real_planes: no filled ground zone on {', '.join(empty)} here. In KiCad, fill all zones (B) "
                              "and save; or check ac_ground")
-        return cls(config, board, stackup, ports, region, grid_of(region, stackup, config.mesh), pours)
+        grid = grid_of(region, stackup, config.mesh)
+        if config.fields and config.field_cells > (most := min(len(grid.x), len(grid.y))):
+            raise ModelError(f"field_cells {config.field_cells} is more than the {most} cells there are")
+        return cls(config, board, stackup, ports, region, grid, pours)
 
     @property
     def nets(self) -> list[str]:
@@ -62,6 +66,24 @@ class Model:
     def steps(self) -> int:
         """Timesteps for one driver."""
         return math.ceil(self.config.pulse.time_ns * 1e-9 / self.grid.timestep())
+
+    def fit(self) -> str:
+        """How well the most common track fits the mesh: it can only be a whole number of cells wide."""
+        lengths: dict[tuple[float, str], float] = {}
+        for track in self.board.tracks:
+            if track.net in self.nets and track.layer in self.stackup.copper:
+                key = (track.width, track.layer)
+                lengths[key] = lengths.get(key, 0) + sum(math.dist(a, b) for a, b in zip(track.points, track.points[1:]))
+        if not lengths:
+            return ""
+        width, layer = max(lengths, key=lambda key: lengths[key])
+        acts_like = width + self.stackup.widening(layer)
+        cells = acts_like / self.config.mesh.xy_mm
+        text = f"{width:g} mm tracks on {layer} are {cells:.1f} cells wide"
+        if abs(cells - round(cells)) < 0.03 and cells > 1.9:
+            return f"{text}, which fits"
+        better = max(2, math.ceil(cells))
+        return f"{text}; xy_mm {math.floor(1e4 * acts_like / better) / 1e4:.4f} would make it {better}"
 
     def field_heights(self) -> dict[str, tuple[float, str]]:
         """{signal layer with copper of the nets: (mesh line halfway to its nearest plane, that plane)}"""
@@ -117,7 +139,7 @@ def build(model: Model, drivers: list[Driver]) -> Any:
 
     pulse = model.config.pulse
     total = len(drivers) * pulse.time_ns * 1e-9
-    fdtd = openEMS(NrTS=int(1.2 * len(drivers) * model.steps) + 100, EndCriteria=0)
+    fdtd = openEMS(NrTS=10**9, EndCriteria=0)         # SetMaxTime ends it; the timestep is only known later
     fdtd.SetCSX(csx)
     fdtd.SetGaussExcite(pulse.fmax_ghz * 0.5e9, pulse.fmax_ghz * 0.5e9)
     fdtd.SetBoundaryCond(["PEC"] * 6)
@@ -140,29 +162,12 @@ def _add_dielectrics(csx: Any, model: Model) -> None:
 
 def _add_ground_copper(csx: Any, model: Model) -> None:
     """Zones, tracks and pads of the AC-ground nets as they are on the board. Decoupling capacitors join their pads."""
-    metal, board, z = csx.AddMetal("ground"), model.board, model.stackup.z
-
-    def add(layer: str, outline: list[Point], priority: int) -> None:
-        if layer in z:
-            metal.AddPolygon(np.array(outline).T, norm_dir="z", elevation=z[layer], priority=priority)
-
-    for pour in model.pours:
-        add(pour.layer, pour.outline, PLANE)
-    for track in board.tracks:
-        if model.config.is_ac_ground(track.net) and any(model.region.contains(p) for p in track.points):
-            for a, b in zip(track.points, track.points[1:]):
-                add(track.layer, strip(a, b, track.width), COPPER)
-            for point in track.points:
-                add(track.layer, octagon(point, track.width / 2), COPPER)
-    parts: dict[str, list[Pad]] = {}
-    for pad in board.pads:
-        if model.region.contains(pad.at):
-            parts.setdefault(pad.ref, []).append(pad)
-            if model.config.is_ac_ground(pad.net):
-                add(pad.layer, pad.outline(), COPPER)
-    for ref, pads in parts.items():
-        if re.match(r"C\d", ref) and len(pads) == 2 and all(model.config.is_ac_ground(pad.net) for pad in pads):
-            add(pads[0].layer, strip(pads[0].at, pads[1].at, min(pads[0].size)), COPPER)
+    metal, z, is_ground = csx.AddMetal("ground"), model.stackup.z, model.config.is_ac_ground
+    copper.draw_pours(metal, model.pours, model.stackup, model.grid, PLANE)
+    sheets = copper.traces(model.board, model.stackup, model.grid, model.region, is_ground)
+    for layer, nodes in [(layer, nodes) for (_, layer), nodes in sheets.items()] + copper.capacitors(
+            model.board, model.grid, model.region, is_ground):
+        copper.draw(metal, nodes, model.grid, z[layer], COPPER)
 
 
 def _add_vias(csx: Any, model: Model) -> None:
@@ -196,23 +201,12 @@ def _add_vias(csx: Any, model: Model) -> None:
 
 
 def _add_copper(csx: Any, model: Model) -> None:
+    sheets = copper.traces(model.board, model.stackup, model.grid, model.region, lambda net: net in model.nets)
+    if shorts := copper.touching(sheets):
+        raise ModelError(f"the mesh is too coarse to keep these nets apart: {'; '.join(shorts)}. Use a smaller mesh.xy_mm")
     metal = {net: csx.AddMetal(f"net_{i}") for i, net in enumerate(model.nets)}
-
-    def add(net: str, layer: str, outline: list[Point]) -> None:
-        if layer not in model.stackup.z:
-            raise ModelError(f"{net}: layer {layer} is not in the stackup")
-        metal[net].AddPolygon(np.array(outline).T, norm_dir="z", elevation=model.stackup.z[layer], priority=COPPER)
-
-    for track in model.board.tracks:
-        if track.net not in metal:
-            continue
-        for a, b in zip(track.points, track.points[1:]):
-            add(track.net, track.layer, strip(a, b, track.width))
-        for point in track.points:
-            add(track.net, track.layer, octagon(point, track.width / 2))
-    for pad in model.board.pads:
-        if pad.net in metal:
-            add(pad.net, pad.layer, pad.outline())
+    for (net, layer), nodes in sheets.items():
+        copper.draw(metal[net], nodes, model.grid, model.stackup.z[layer], COPPER)
 
 
 def _add_packages(csx: Any, model: Model) -> dict[str, float]:

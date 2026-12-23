@@ -32,7 +32,7 @@ across it.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `xy_mm` | 0.04 | cell size along the board. A third of the narrowest trace or less |
+| `xy_mm` | 0.04 | cell size along the board. A third of the narrowest trace or less; `kicad-openems plan` suggests one that fits |
 | `dielectric_cells` | 3 | cells through each dielectric |
 | `margin_mm` | 1.0 | board around the nets that is included |
 | `air_mm` | 0.4 | air above and below |
@@ -75,7 +75,7 @@ between a signal layer and its nearest plane. `numpy.load` reads it.
 | `F.Cu`, `B.Cu`, ... | the field as 8-bit integers from -127 to 127, `[time, y, x]`. The first row is at the smallest y |
 | `F.Cu.scale`, ... | V/m per step. The strongest field of the layer is 127 steps |
 | `F.Cu.time_ps`, ... | time of each frame, about 12 ps apart at 5 GHz |
-| `F.Cu.z_mm`, ... | height of the recorded plane, from the upper surface of the top copper |
+| `F.Cu.z_mm`, ... | height of the recorded plane in the model, where the top copper is at 0 and copper has no thickness |
 | `x_mm`, `y_mm` | the outer edges of the frames, in KiCad's coordinates |
 
 The field points from the layer to its plane, so the sign is flipped for layers whose plane is above them.

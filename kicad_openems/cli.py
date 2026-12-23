@@ -39,6 +39,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         print(f"{job.name}: {len(job.drivers)} runs, {len(job.todo())} to do")
         print(f"  region {r.x1 - r.x0:.1f} x {r.y1 - r.y0:.1f} mm, {cells / 1e6:.2f} Mcells, {model.steps} steps per run, "
               f"{cells * BYTES_PER_CELL / 1e9:.1f} GB RAM")
+        print(f"  {model.fit()}")
         if args.speed:
             minutes = cells * model.steps / (args.speed * 1e6) / 60
             print(f"  {minutes:.1f} min per run at {args.speed:.0f} Mcells/s, {minutes * len(job.todo()):.0f} min in all")

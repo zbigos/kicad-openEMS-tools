@@ -1,9 +1,9 @@
-# The three traces again, with field images for Blender. About a minute on two cores.
+# The three traces again, with field images for Blender. About two minutes on two cores.
 board: blender_demo.kicad_pcb
 planes: [In1.Cu, In2.Cu]
 ac_ground: GND
 fields: true
-mesh: {xy_mm: 0.05, dielectric_cells: 4, via_clearance_mm: 0.2}
+mesh: {xy_mm: 0.0463, dielectric_cells: 4, via_clearance_mm: 0.2}
 pulse: {fmax_ghz: 5, time_ns: 2.5}
 
 groups:
