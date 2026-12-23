@@ -127,18 +127,27 @@ The solving itself takes as long as before.
 
 ## Accuracy
 
-[examples/impedance](examples/impedance) simulates a plain trace over a plane and compares it with the textbook:
+[examples/impedance](examples/impedance) simulates plain traces on the top layer, between two planes and side by side,
+and compares them with the textbook:
 
 ```console
 $ kicad-openems run examples/impedance/config.yaml && python examples/impedance/check.py
-            simulated  textbook
-impedance     49.4       49.9  ohm   -1.0 %
-er_eff        3.23       3.27        -1.2 %
+              impedance (ohm)           er_eff
+              simulated  textbook       simulated  textbook
+top layer          49.4      49.9   -1 %     3.23      3.27   -1 %
+inner layer        45.9      44.1   +4 %     4.30      4.30   +0 %
+pair, even         55.1      56.2   -2 %     3.43      3.50   -2 %
+pair, odd          43.0      42.9   +0 %     2.96      2.96   -0 %
+coupling of the pair: 6.2 %, textbook 6.7 %
 ```
 
 The mesh decides how close you get. A trace can only be a whole number of cells wide, so with 5 to 8 cells of arbitrary
 size the impedance was off by up to 6 %. `kicad-openems plan` says how many cells your tracks are, and which `xy_mm`
 makes it a whole number.
+
+Coupling reads low between narrow traces of thick copper, because copper has no side walls in the model. For 0.09 mm
+traces of 35 µm copper, 0.1 mm apart and 0.071 mm above their plane, a 2D calculation puts near-end coupling about 15 %
+and far-end crosstalk about 25 % too low.
 
 ## What is simulated
 

@@ -1,13 +1,25 @@
-# One straight trace over a plane, to compare with the textbook impedance: see check.py.
+# Straight traces with a known impedance, 15 and 30 mm long: see check.py.
 board: board.kicad_pcb
-planes: [B.Cu]
+planes: [In1.Cu, B.Cu]
 ac_ground: GND
 mesh: {xy_mm: 0.0568, margin_mm: 1.5, air_mm: 1.5}      # plenty of air, as the textbook has no lid
 pulse: {fmax_ghz: 5, time_ns: 2.5}
 groups:
-  short:
-    nets: [SHORT]
+  line15:
+    nets: [LINE15]
     scenarios: {forward: {drive: U1, loads: {U1: {ohm: 50}, U2: {ohm: 50}}}}
-  long:
-    nets: [LONG]
+  line30:
+    nets: [LINE30]
     scenarios: {forward: {drive: U3, loads: {U3: {ohm: 50}, U4: {ohm: 50}}}}
+  deep15:
+    nets: [DEEP15]
+    scenarios: {forward: {drive: U5, loads: {U5: {ohm: 50}, U6: {ohm: 50}}}}
+  deep30:
+    nets: [DEEP30]
+    scenarios: {forward: {drive: U7, loads: {U7: {ohm: 50}, U8: {ohm: 50}}}}
+  pair15:
+    nets: [P15, N15]
+    scenarios: {forward: {drive: U9, loads: {U9: {ohm: 50}, U10: {ohm: 50}}}}
+  pair30:
+    nets: [P30, N30]
+    scenarios: {forward: {drive: U11, loads: {U11: {ohm: 50}, U12: {ohm: 50}}}}
