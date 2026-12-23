@@ -49,6 +49,10 @@ class Model:
                              f"{config.mesh.xy_mm}, or vias short to the planes")
         terminators = {port.pad.ref for port in ports} - loaded
         region = region_of(board, ports, terminators, config.mesh.margin_mm)
+        grounded = {pad.ref for pad in board.pads if config.is_ac_ground(pad.net) and region.contains(pad.at)}
+        if floating := sorted({port.pad.ref for port in ports} - grounded):
+            raise ModelError(f"{', '.join(floating)}: no ground pad inside the simulated region, so the loads would float. "
+                             "Check ac_ground, or raise mesh.margin_mm")
         pours = ground_pours(board, config, region) if config.real_planes else []
         if empty := [name for name in config.planes if config.real_planes and name not in {p.layer for p in pours}]:
             raise ModelError(f"real_planes: no filled ground zone on {', '.join(empty)} here. In KiCad, fill all zones (B) "
@@ -221,9 +225,6 @@ def _add_packages(csx: Any, model: Model) -> dict[str, float]:
         # real planes are reached through the pad's own tracks and vias
         ground_z = surface if model.config.real_planes else stackup.z[stackup.nearest_plane(surface)]
         ground = [pad for pad in pads if model.config.is_ac_ground(pad.net)]
-        if not ground:
-            raise ModelError(f"{ref} has no ground pad inside the simulated region, so its loads would float. "
-                             "Check ac_ground, or raise mesh.margin_mm")
         sheet = csx.AddMetal(f"package_{ref}")
         xs, ys = zip(*(pad.at for pad in pads))
         r = model.region

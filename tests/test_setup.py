@@ -1,7 +1,9 @@
 """From a config to ports, model size and complaints. None of this needs openEMS."""
+import re
+
 import pytest
 
-from helpers import EXAMPLE, small_config
+from helpers import EXAMPLE, ROOT, board_with, config_for, small_config
 from kicad_openems import board, config
 from kicad_openems.board import Layer
 from kicad_openems.cli import main
@@ -55,6 +57,12 @@ def test_coarse_mesh_and_short_time_are_flagged(tmp_path, capsys):
     assert "may break up" in out and "is short for a pulse" in out
 
 
+def test_a_part_without_ground_is_found_before_running(tmp_path, capsys):
+    board = board_with(tmp_path, edit=lambda text: re.sub(r'(at 0\.8 .*)\(net 1 "GND"\)', r"\1", text))
+    assert main(["plan", str(config_for(tmp_path, board, real_planes=False))]) == 2
+    assert "U2: no ground pad" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("text, ohms", [
     ("39R", 39), ("39", 39), ("10k", 10e3), ("4k7", 4700), ("0R5", 0.5), ("39 1%", 39), ("1M", 1e6),
     ("YC124-JR-0739RL (4x 39R 5%, 4x0402)", 39), ("MT41K512M8", None), ("", None), ("100n", None)])
@@ -66,3 +74,11 @@ def test_stacked_dielectrics_are_combined():
     layers = [Layer("F.Cu", True, 0.035), Layer("a", False, 0.1, 4), Layer("b", False, 0.1, 2), Layer("B.Cu", True, 0.035)]
     slab = Stackup(layers, ["B.Cu"]).slabs[0]
     assert slab.er == pytest.approx(8 / 3) and slab.top - slab.bottom == pytest.approx(0.2)
+
+
+def test_run_json_is_documented(tmp_path):
+    job = load(small_config(tmp_path))[2][0]
+    assert job.facts["fmax_ghz"] == 5 and job.facts["board"] == "board.kicad_pcb" and len(job.facts["board_sha256"]) == 64
+    docs = (ROOT / "docs/output.md").read_text()
+    for key in (*job.facts, "group", "scenario", "driver", "time_ns", "ports"):
+        assert f"| `{key}` |" in docs
