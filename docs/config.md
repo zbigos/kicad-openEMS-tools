@@ -1,0 +1,63 @@
+# Config reference
+
+One YAML file. Unknown keys are errors. Paths are relative to the file.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `board` | required | the `.kicad_pcb` file |
+| `planes` | required | copper layers that are solid ground |
+| `ac_ground` | required | regular expression for nets that are ground for AC. It has to match the whole net name |
+| `groups` | required | the nets to simulate, below |
+| `stackup` | from the board | list of layers from top to bottom, below |
+| `work_dir` | `work` | where results go |
+| `batch` | 0 | drivers that share one operator build. 0 is all of a scenario, 1 is none shared. If the solver crashes, only the driver it was on and those after it are lost |
+
+## groups
+
+| Key | Meaning |
+|---|---|
+| `nets` | list of nets. The last part of the name is enough: `DQ0` for `/ddr/DQ0` |
+| `nets_regex` | regular expression for the last part of the net name, instead of `nets` |
+| `pairs` | `{name: [P net, N net]}`, driven in opposite directions |
+| `scenarios` | `{name: {drive: PART, loads: {PART: {ohm: ..., pf: ...}}}}` |
+
+`loads` needs every part on these nets, except resistors whose other side is an AC ground. `ohm` is the driver's output
+resistance or the receiver's termination (use something like 10000 for an unterminated input), `pf` the capacitance
+across it.
+
+## mesh
+
+| Key | Default | Meaning |
+|---|---|---|
+| `xy_mm` | 0.04 | cell size along the board. A third of the narrowest trace or less |
+| `dielectric_cells` | 3 | cells through each dielectric |
+| `margin_mm` | 1.0 | board around the nets that is included |
+| `air_mm` | 0.4 | air above and below |
+| `via_clearance_mm` | 0.1 | gap between signal vias and planes. At least 1.5 cells |
+| `package_mm` | 0.15 | height of a part's ground sheet above its pads |
+
+Halving `xy_mm` means four times the cells, and somewhat more timesteps.
+
+## pulse
+
+| Key | Default | Meaning |
+|---|---|---|
+| `fmax_ghz` | 5 | highest frequency of the pulse |
+| `time_ns` | 2.5 | simulated time for each driver. The pulse takes about 1.2 ns at 5 GHz, and the board has to settle after it |
+
+## archive
+
+| Key | Default | Meaning |
+|---|---|---|
+| `dir` | none | zip every finished run and move it here. `--archive DIR` does the same |
+| `remove_local` | false | delete the raw files afterwards; `run.json` stays so that the run counts as done |
+
+## stackup
+
+```yaml
+stackup:
+  - {name: F.Cu, copper: true, thickness: 0.035}
+  - {name: prepreg, copper: false, thickness: 0.11, er: 4.3, loss_tangent: 0.02}
+  - {name: In1.Cu, copper: true, thickness: 0.035}
+  # ...
+```

@@ -1,0 +1,121 @@
+"""The runs a config asks for, where their results go, and splitting a shared simulation back into runs.
+
+One openEMS simulation (a batch) excites several drivers in turn. Its probe files are cut at the turns, so every driver
+ends up with a folder of its own that looks as if it had been simulated alone.
+"""
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from numpy.typing import NDArray
+
+from .board import Board
+from .config import Config, Scenario
+from .model import Model
+from .nets import Driver, Port, drivers_of, ports_of
+
+PROBES = ("port_ut", "port_it")          # voltage and current files of openEMS, one per port
+
+
+@dataclass
+class Job:
+    """One group in one scenario: runs that share their model."""
+    group: str
+    scenario: str
+    drivers: list[Driver]
+    ports: list[Port]
+    settings: Scenario
+    folder: Path
+
+    @property
+    def name(self) -> str:
+        return f"{self.group}/{self.scenario}"
+
+    def run_dir(self, driver: Driver) -> Path:
+        return self.folder / driver.name
+
+    def is_done(self, driver: Driver) -> bool:
+        return (self.run_dir(driver) / "run.json").is_file()
+
+    def todo(self) -> list[Driver]:
+        return [driver for driver in self.drivers if not self.is_done(driver)]
+
+    def model(self, config: Config, board: Board) -> Model:
+        return Model.plan(config, board, self.ports, set(self.settings.loads))
+
+
+def jobs_of(config: Config, board: Board, only: list[str] | None = None) -> list[Job]:
+    """`only` holds group names or group/scenario."""
+    out = []
+    for name, group in config.groups.items():
+        drivers = drivers_of(board, group)
+        for key, scenario in group.scenarios.items():
+            if only and name not in only and f"{name}/{key}" not in only:
+                continue
+            ports = ports_of(board, config, drivers, scenario)
+            out.append(Job(name, key, drivers, ports, scenario, config.work_dir / "runs" / name / key))
+    if only and not out:
+        raise ValueError(f"nothing matches {only}; groups: {list(config.groups)}")
+    return out
+
+
+def read_probe(path: Path) -> NDArray[np.float64]:
+    """Rows of (time, value). A last line that is still being written is dropped."""
+    text = path.read_text()
+    lines = text[:text.rfind("\n") + 1].splitlines()
+    rows = [line.split() for line in lines if line and not line.startswith("%")]
+    return np.array([[float(row[0]), float(row[1])] for row in rows]).reshape(-1, 2)
+
+
+def last_time(path: Path) -> float:
+    """Simulated time a probe has reached, from the end of the file."""
+    if not path.is_file():
+        return 0.0
+    with path.open("rb") as f:
+        f.seek(max(0, path.stat().st_size - 400))
+        lines = f.read().decode().split("\n")[:-1]
+    try:
+        return float(lines[-1].split()[0])
+    except (IndexError, ValueError):
+        return 0.0
+
+
+def collect(job: Job, batch_dir: Path, drivers: list[Driver], time_ns: float) -> list[Driver]:
+    """Write the runs of a batch that are complete and not written yet. Safe while the solver is still going."""
+    window = time_ns * 1e-9
+    probes = [batch_dir / f"{kind}_{number}" for number in range(len(job.ports)) for kind in PROBES]
+    reached = min((last_time(path) for path in probes), default=0.0)
+    slack = 1e-3 * window                                      # the last sample falls a little short of the end
+    ready = [(i, driver) for i, driver in enumerate(drivers)
+             if reached >= (i + 1) * window - slack - _sample_time(probes[0]) and not job.is_done(driver)]
+    if not ready:
+        return []
+    data = {path.name: read_probe(path) for path in probes}
+    for i, driver in ready:
+        _write_run(job, driver, i, window, data)
+    return [driver for _, driver in ready]
+
+
+def _sample_time(path: Path) -> float:
+    with path.open() as f:
+        times = [float(line.split()[0]) for line, _ in zip((line for line in f if line[0] != "%"), range(2))]
+    return times[1] - times[0] if len(times) == 2 else 0.0
+
+
+def _write_run(job: Job, driver: Driver, order: int, window: float, data: dict[str, NDArray[np.float64]]) -> None:
+    folder = job.run_dir(driver)
+    folder.mkdir(parents=True, exist_ok=True)
+    start = order * window
+    for name, rows in data.items():
+        part = rows[(rows[:, 0] >= start) & (rows[:, 0] < start + window)].copy()
+        part[:, 0] -= start
+        np.savetxt(folder / name, part, fmt="%.9g", delimiter="\t", header="t/s\tvalue", comments="% ")
+    ports = [dict(number=k, name=p.name, net=p.net, ref=p.pad.ref, pad=p.pad.number, layer=p.pad.layer, x=p.pad.at[0],
+                  y=p.pad.at[1], ohm=p.load.ohm, pf=p.load.pf, excite=driver.signs.get(p.net, 0) if p.drives else 0)
+             for k, p in enumerate(job.ports)]
+    info = dict(group=job.group, scenario=job.scenario, driver=driver.name, time_ns=window * 1e9, ports=ports)
+    # written last: a run counts as done once this file is there
+    temporary = folder / "run.json.part"
+    temporary.write_text(json.dumps(info, indent=1) + "\n")
+    temporary.rename(folder / "run.json")

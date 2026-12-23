@@ -1,0 +1,140 @@
+"""Run batches as separate processes, collect every run as soon as it is complete, and archive it."""
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import IO
+
+from . import archive, results
+from .config import Config
+from .nets import Driver
+from .runs import Job, collect, last_time
+
+POLL_SECONDS = 1.0
+Say = Callable[[str], None]
+
+
+@dataclass
+class Batch:
+    job: Job
+    drivers: list[Driver]
+    folder: Path
+
+    @property
+    def name(self) -> str:
+        return f"{self.job.name} [{', '.join(driver.name for driver in self.drivers)}]"
+
+
+@dataclass
+class Running:
+    batch: Batch
+    process: subprocess.Popen[bytes]
+    log: IO[bytes]
+    started: float
+    solving_since: float | None = None      # when the first timesteps came in, after the operator build
+
+
+def duration(seconds: float) -> str:
+    return f"{seconds:.0f} s" if seconds < 120 else f"{seconds / 60:.0f} min" if seconds < 7200 else f"{seconds / 3600:.1f} h"
+
+
+def batches_of(config: Config, jobs: list[Job]) -> list[Batch]:
+    """The drivers that still have to run, `config.batch` at a time (0: all of a job together)."""
+    out = []
+    for job in jobs:
+        todo = job.todo()
+        size = config.batch or len(todo) or 1
+        for i in range(0, len(todo), size):
+            part = todo[i:i + size]
+            folder = config.work_dir / "batches" / f"{job.group}.{job.scenario}.{part[0].name}"
+            out.append(Batch(job, part, folder))
+    return out
+
+
+def run(config: Config, config_path: Path, jobs: list[Job], parallel: int, threads: int, say: Say = print) -> bool:
+    """Simulate everything that is not done yet. Returns whether all of it worked. Ctrl-C keeps what is finished."""
+    send_finished(config, jobs, say)
+    waiting = batches_of(config, jobs)
+    total = sum(len(batch.drivers) for batch in waiting)
+    say(f"{sum(len(job.drivers) for job in jobs) - total} runs done, {total} to go in {len(waiting)} batch(es)")
+    running: list[Running] = []
+    ok = True
+    try:
+        while waiting or running:
+            while waiting and len(running) < parallel:
+                running.append(_start(waiting.pop(0), config_path, threads, say))
+            time.sleep(POLL_SECONDS)
+            for item in list(running):
+                ended = item.process.poll() is not None
+                _collect(config, item, say)
+                if ended:
+                    running.remove(item)
+                    ok &= _finish(item, say)
+    except KeyboardInterrupt:
+        say("stopping; finished runs are kept, and the same command carries on")
+        ok = False
+    finally:
+        for item in running:
+            item.process.terminate()
+            item.process.wait()
+            item.log.close()
+    return send_finished(config, jobs, say) and ok
+
+
+def _start(batch: Batch, config_path: Path, threads: int, say: Say) -> Running:
+    shutil.rmtree(batch.folder, ignore_errors=True)
+    batch.folder.mkdir(parents=True)
+    log = (batch.folder / "solver.log").open("wb")
+    command = [sys.executable, "-m", "kicad_openems", "_solve", str(config_path), batch.job.name, str(batch.folder),
+               str(threads), *(driver.name for driver in batch.drivers)]
+    say(f"start  {batch.name}")
+    return Running(batch, subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT), log, time.time())
+
+
+def _collect(config: Config, item: Running, say: Say) -> None:
+    batch, period = item.batch, config.pulse.time_ns * 1e-9
+    probe = batch.folder / "port_ut_0"
+    if item.solving_since is None and last_time(probe) > 0:
+        item.solving_since = time.time()
+        say(f"build  {batch.name}: {duration(item.solving_since - item.started)}")
+    for driver in collect(batch.job, batch.folder, batch.drivers, config.pulse.time_ns) if item.solving_since else []:
+        share = min(1.0, last_time(probe) / (period * len(batch.drivers)))
+        spent = time.time() - (item.solving_since or item.started)
+        left = f", {duration(spent / share * (1 - share))} left in this batch" if share < 0.99 else ""
+        say(f"done   {batch.job.name}/{driver.name}{left}")
+        for problem in results.load(batch.job.run_dir(driver)).problems():
+            say(f"CHECK  {batch.job.name}/{driver.name}: {problem}")
+        _send(config, batch.job.run_dir(driver), say)
+
+
+def _finish(item: Running, say: Say) -> bool:
+    """Tidy up after a batch. The raw files go once they are split into runs; after a failure everything stays."""
+    item.log.close()
+    missing = [driver.name for driver in item.batch.drivers if not item.batch.job.is_done(driver)]
+    if missing:
+        log = item.batch.folder / "solver.log"
+        say(f"FAILED {item.batch.job.name}: {', '.join(missing)} (exit code {item.process.returncode}), see {log}")
+        return False
+    shutil.rmtree(item.batch.folder)
+    return True
+
+
+def send_finished(config: Config, jobs: list[Job], say: Say = print) -> bool:
+    """Archive finished runs that are not archived yet. Returns whether that worked."""
+    done = [job.run_dir(driver) for job in jobs for driver in job.drivers if job.is_done(driver)]
+    return all([_send(config, run_dir, say) for run_dir in done])
+
+
+def _send(config: Config, run_dir: Path, say: Say) -> bool:
+    """An unreachable archive must not stop the simulations: say so, and try again at the end."""
+    try:
+        target = archive.send(run_dir, config.archive)
+    except OSError as e:
+        say(f"archive failed for {run_dir}: {e}")
+        return False
+    if target:
+        say(f"zip    {target}")
+    return True
