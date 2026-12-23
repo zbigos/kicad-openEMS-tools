@@ -22,10 +22,12 @@ currents: reports and plots belong elsewhere.
 | Message | Meaning |
 |---|---|
 | `CHECK ... settles at` | the driven net is shorted or broken in the model. Do not use the run: check the mesh, layers and `ac_ground` |
+| `WARNING ... crosses` | a trace crosses a split plane, and the model has it solid. Set `real_planes: true` |
+| `CHECK ... left out the ground sheet` | openEMS dropped a plane. Do not use the runs; this is a bug in the model |
 | `CHECK ... still ringing` | raise `pulse.time_ns` |
 | `FAILED` | the solver stopped. The reason is at the end of the log it names |
 | `archive failed` | results are still in `work/runs`. Fix the directory, then run `kicad-openems archive` |
-| `Unused primitive` in a log | normal: small copper pieces that fall between mesh lines, covered by their neighbours |
+| `Unused primitive (type: Polygon)` in a log | a few are normal: small copper pieces between mesh lines. Many mean missing copper |
 
 Exit codes: 0 fine, 1 a simulation or the archive failed, 2 bad config, board or installation.
 
@@ -40,7 +42,7 @@ In `kicad_openems/`, in the order the work flows:
 |---|---|
 | `cli.py`, `config.py` | the commands, and the YAML file checked into dataclasses |
 | `board/` | `reader.py` and `sexpr.py` read `.kicad_pcb` files, `stackup.py` has the heights of the copper layers |
-| `model/` | `nets.py` goes from a group to its drivers, ports and loads, `geometry.py` makes the region, mesh and copper outlines, `build.py` the openEMS model |
+| `model/` | `nets.py` goes from a group to its drivers, ports and loads, `geometry.py` makes the region, mesh and copper outlines, `planes.py` handles the board's real planes, `build.py` makes the openEMS model |
 | `simulate/` | `jobs.py` says what to run, where it goes, and cuts a batch into runs. `schedule.py` supervises, `solve.py` is the process that solves, `archive.py` makes the zips |
 | `results/` | `ports.py` reads runs back, `fields.py` cuts field recordings into one file per run |
 
@@ -48,6 +50,8 @@ In `kicad_openems/`, in the order the work flows:
 - openEMS runs in a process of its own because it changes directory and can take the interpreter down with it.
 - A shared build relies on the model being linear and at rest when the next driver starts. Keep the check on what is
   left at the end of a run.
+- Heights of flat copper have to go through `level()` in `board/stackup.py`. openEMS silently drops a sheet or trace that
+  is off its mesh line by the last digit of a float, and the settled voltages do not always show it.
 - `run.json` marks a finished run, so it has to be written last.
 - No Python file over 350 lines; aim for 250. `mypy kicad_openems` has to pass.
 - `pytest -m "not solver"` takes seconds. Run the full `pytest` after touching `model/build.py` or

@@ -6,7 +6,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..board import Board, Point
-from ..board.stackup import Stackup
+from ..board.stackup import Stackup, level
 from ..config import Mesh
 from .nets import Port
 
@@ -61,7 +61,34 @@ def grid_of(region: Region, stackup: Stackup, mesh: Mesh) -> Grid:
         z += [surface + up * mesh.package_mm / 2]
         z += np.linspace(sheet, surface + up * max(mesh.air_mm, 1.5 * mesh.package_mm), 3).tolist()
     return Grid(np.arange(region.x0, region.x1 + step / 2, step), np.arange(region.y0, region.y1 + step / 2, step),
-                np.unique(np.round(z, 5)))
+                np.unique([level(value) for value in z]))
+
+
+def clip(outline: list[Point], r: Region) -> list[Point]:
+    """The part of a polygon inside the region (Sutherland-Hodgman). Separate parts stay joined along the edge."""
+    points = outline
+    for axis, limit, sign in ((0, r.x0, 1), (0, r.x1, -1), (1, r.y0, 1), (1, r.y1, -1)):
+        out: list[Point] = []
+        for a, b in zip(points[-1:] + points[:-1], points):
+            da, db = sign * (a[axis] - limit), sign * (b[axis] - limit)
+            if (da < 0) != (db < 0):
+                t = da / (da - db)
+                out.append((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
+            if db >= 0:
+                out.append(b)
+        points = out
+    return points
+
+
+def inside(outline: list[Point], points: NDArray[np.float64]) -> NDArray[np.bool_]:
+    """Which of the points (one per row) lie in a polygon. A slit to a hole counts twice, so it cancels out."""
+    odd = np.zeros(len(points), bool)
+    corners = np.array(outline)
+    for (ax, ay), (bx, by) in zip(np.roll(corners, 1, axis=0), corners):
+        rows = (ay > points[:, 1]) != (by > points[:, 1])
+        if rows.any():
+            odd[rows] ^= points[rows, 0] < ax + (points[rows, 1] - ay) * (bx - ax) / (by - ay)
+    return odd
 
 
 def strip(a: Point, b: Point, width: float) -> list[Point]:

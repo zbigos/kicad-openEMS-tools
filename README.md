@@ -9,7 +9,8 @@ draw by hand.
 ![The example board, a driven trace, and what its neighbours pick up](docs/img/three_traces.png)
 
 **On this page:** [quick start](#quick-start) · [your own board](#your-own-board) · [results](#results) ·
-[long jobs](#long-jobs) · [why it is fast](#why-it-is-fast) · [what is simulated](#what-is-simulated) · [limits](#limits)
+[long jobs](#long-jobs) · [why it is fast](#why-it-is-fast) · [what is simulated](#what-is-simulated) ·
+[split planes](#split-planes) · [limits](#limits)
 
 ## Quick start
 
@@ -38,9 +39,9 @@ done   traces/forward/A, 10 s left in this batch
 ...
 $ kicad-openems show examples/three_traces/config.yaml
 traces/forward/A: should settle at 0.6000
-  A.U1.1                   settles at +0.5992, peak 0.6176
-  A.U2.1                   settles at +0.5992, peak 0.4703
-  B.U1.2                   settles at +0.0002, peak 0.0965
+  A.U1.1                   settles at +0.5985, peak 0.5106
+  A.U2.1                   settles at +0.5985, peak 0.5111
+  B.U1.2                   settles at +0.0001, peak 0.0506
 ...
 ```
 
@@ -132,16 +133,31 @@ operator, and a test compares shared with separate builds.
 |---|---|
 | Copper | tracks, arcs and pads of the group's nets, without thickness or loss |
 | Dielectrics | from the stackup, with loss |
-| Planes | solid sheets over the whole region, with a clearance around every signal via |
-| Vias | through the whole board; AC-ground vias tie the planes together |
+| Planes | solid sheets over the whole region, with a clearance around every signal via; or the board's own copper, below |
+| Vias | between the layers they join on the board, blind and buried ones too. AC-ground vias tie the planes together |
 | Parts | a ground sheet just above the pads, tied to the nearest plane at the part's ground pads |
 | Loads | a resistor, with a capacitor across it, from each pad to its part's ground sheet |
 | Source | a Gaussian pulse from DC to `fmax_ghz`, behind the driver's resistance |
 
+## Split planes
+
+By default the plane layers are solid, which is quick and right for most boards. When a trace crosses a split, `plan`
+and `run` warn about it. Then add this to the config:
+
+```yaml
+real_planes: true
+```
+
+Now the filled zones of the board are used, with their splits, slots and islands, along with the ground copper on the
+other layers. Capacitors between two AC-ground nets (`C1`, `C2`, ...) join them, as they do on the board. Fill all zones
+in KiCad (B) and save before you run it.
+
+In the example board, a 0.6 mm split under A and B raises the far-end crosstalk between them by about 60 %.
+
 ## Limits
 
-- Plane layers are taken as solid. Splits, slots and zones on other layers are not modelled.
-- Blind and buried vias are treated as through vias, and rounded pads as rectangles.
+- Rounded pads are treated as rectangles, and through-hole pads as pads on the top layer only.
+- Backdrilled vias keep their full length.
 - Nets outside the group are not in the model.
 - There are no package models, only the loads you give.
 - Tested with openEMS 0.37 on Linux.

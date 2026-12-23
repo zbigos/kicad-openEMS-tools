@@ -10,6 +10,7 @@ One YAML file. Unknown keys are errors. Paths are relative to the file.
 | `groups` | required | the nets to simulate, below |
 | `stackup` | from the board | list of layers from top to bottom, below |
 | `work_dir` | `work` | where results go |
+| `real_planes` | false | use the filled zones of the board instead of solid planes, below |
 | `fields` | false | also save the field under every signal layer, below |
 | `field_cells` | 1 | average the saved field over this many cells each way. `--field-cells N` does the same |
 | `batch` | 0 | drivers that share one operator build. 0 is all of a scenario, 1 is none shared. If the solver crashes, only the driver it was on and those after it are lost |
@@ -53,6 +54,16 @@ Halving `xy_mm` means four times the cells, and somewhat more timesteps.
 |---|---|---|
 | `dir` | none | zip every finished run and move it here. `--archive DIR` does the same |
 | `remove_local` | false | delete the raw files afterwards; `run.json` stays so that the run counts as done |
+
+## real_planes
+
+With `real_planes: true`, the model has the copper of all AC-ground nets as it is on the board: filled zones on every
+layer, tracks and pads. Capacitors between two of these nets are taken as a short, which they are at these frequencies.
+
+- `planes` still has to name the plane layers. Each needs a filled AC-ground zone in the region, or it is an error.
+- Supply planes count only if their net matches `ac_ground`. Otherwise their copper is left out, with a warning.
+- Gaps narrower than two mesh cells may close up. Set `mesh.xy_mm` to half of the narrowest split or less.
+- Parts are grounded only through their own pads, tracks and vias, so those have to be routed.
 
 ## fields
 

@@ -68,6 +68,7 @@ class Config:
     archive: Archive = field(default_factory=Archive)
     work_dir: Path = Path("work")
     fields: bool = False              # also record the field under each signal layer
+    real_planes: bool = False         # the board's filled zones instead of solid sheets
     field_cells: int = 1              # average the recorded field over this many cells each way
     batch: int = 0                    # drivers that share one operator build; 0 = all of a scenario
 
