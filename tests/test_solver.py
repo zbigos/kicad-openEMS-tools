@@ -33,6 +33,11 @@ def test_driven_nets_settle_where_ohms_law_says(together):
             assert run.dc_gain(port["name"]) == pytest.approx(level if port["net"] == name else 0, abs=0.01)
 
 
+def test_new_runs_are_up_to_date(together, capsys):
+    assert main(["check", str(together / "config.yaml")]) == 0
+    assert "3 up to date: A, B, C" in capsys.readouterr().out
+
+
 def test_close_traces_couple_more_than_distant_ones(together):
     run = results.load(together / RUNS / "A")
     assert run.peak("B.U2.2") > 5 * run.peak("C.U2.3") > 0

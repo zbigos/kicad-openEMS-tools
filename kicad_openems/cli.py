@@ -1,4 +1,4 @@
-"""Command line. Exit codes: 0 fine, 1 a simulation or the archive failed, 2 bad config, board or installation."""
+"""Command line. Exit codes: 0 fine, 1 a simulation, a check or the archive failed, 2 bad config, board or installation."""
 import argparse
 import os
 import sys
@@ -10,7 +10,7 @@ from .board import Board
 from .board import load as load_board
 from .config import Config
 from .config import load as load_config
-from .simulate import schedule
+from .simulate import schedule, upkeep
 from .simulate.jobs import Job, jobs_of
 
 BYTES_PER_CELL = 120                 # measured with openEMS 0.37, including the operator build
@@ -36,7 +36,10 @@ def cmd_plan(args: argparse.Namespace) -> int:
     for job in jobs:
         model = job.model(config, board)
         r, cells = model.region, model.grid.cells
-        print(f"{job.name}: {len(job.drivers)} runs, {len(job.todo())} to do")
+        state = upkeep.review(job, config, board)
+        outdated = state.outdated
+        print(f"{job.name}: {len(job.drivers)} runs, {len(job.todo())} to do"
+              + (f", {len(outdated)} of them because the model has changed" if outdated else ""))
         print(f"  region {r.x1 - r.x0:.1f} x {r.y1 - r.y0:.1f} mm, {cells / 1e6:.2f} Mcells, {model.steps} steps per run, "
               f"{cells * BYTES_PER_CELL / 1e9:.1f} GB RAM")
         print(f"  {model.fit()}")
@@ -46,8 +49,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
         for port in job.ports:
             load = f"{port.load.ohm:g} ohm" + (f" || {port.load.pf:g} pF" if port.load.pf else "")
             print(f"  {port.name:24} {port.pad.layer:7} {load}{'  drives' if port.drives else ''}")
-        for warning in model.warnings():
-            print(f"  WARNING: {warning}")
+        for warning in [f"WARNING: {text}" for text in model.warnings()] + upkeep.warnings(state):
+            print(f"  {warning}")
     return 0
 
 
@@ -57,11 +60,28 @@ def cmd_run(args: argparse.Namespace) -> int:
     if config.fields and find_spec("h5py") is None:
         raise ValueError("fields needs h5py: pip install h5py")
     for job in jobs:                        # stops here if a model is impossible, before anything runs
+        state = upkeep.review(job, config, board)
+        for warning in upkeep.warnings(state):
+            print(f"{job.name}: {warning}")
         if job.todo():
             for warning in job.model(config, board).warnings():
-                print(f"WARNING {job.name}: {warning}")
+                print(f"{job.name}: WARNING: {warning}")
     threads = args.threads or max(1, (os.cpu_count() or 1) // args.jobs)
     return 0 if schedule.run(config, board, Path(args.config), jobs, args.jobs, threads) else 1
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    """Are the finished runs still those of the board and the config, and is anything close to them left out? Needs no openEMS."""
+    config, board, jobs = _load(args)
+    complete = True
+    for job in jobs:
+        state = upkeep.review(job, config, board)
+        print(f"{job.name}\n  " + "\n  ".join(upkeep.describe(state)))
+        for folder in upkeep.confirm(job, state):
+            print(f"  archive failed: could not note in the zip of {folder} that the run still holds")
+            complete = False
+        complete &= not (state.outdated or state.unknown or state.missing or state.neighbours)
+    return 0 if complete else 1
 
 
 def cmd_archive(args: argparse.Namespace) -> int:
@@ -98,9 +118,10 @@ def _need_openems() -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="kicad-openems", description="Turn nets of a KiCad board into openEMS "
                                  "simulations and run them.")
-    sub = ap.add_subparsers(dest="command", required=True, metavar="{plan,run,show,archive}")
+    sub = ap.add_subparsers(dest="command", required=True, metavar="{plan,run,check,show,archive}")
     for name, fn, text in (("plan", cmd_plan, "show runs, size and loads; needs no openEMS"),
-                           ("run", cmd_run, "simulate what is not done yet"),
+                           ("run", cmd_run, "simulate what is not done yet, or no longer matches the board"),
+                           ("check", cmd_check, "tell which finished runs still match the board; needs no openEMS"),
                            ("show", cmd_show, "print settled and peak voltages of finished runs"),
                            ("archive", cmd_archive, "zip finished runs and move them to the archive")):
         p = sub.add_parser(name, help=text)
@@ -122,6 +143,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("job")
     p.add_argument("folder")
     p.add_argument("threads", type=int)
+    p.add_argument("model")
     p.add_argument("drivers", nargs="+")
     p.set_defaults(fn=cmd_solve)
     args = ap.parse_args(argv)
@@ -134,5 +156,5 @@ def main(argv: list[str] | None = None) -> int:
 
 def cmd_solve(args: argparse.Namespace) -> int:
     from .simulate.solve import solve
-    solve(args.config, args.job, args.folder, args.threads, args.drivers)
+    solve(args.config, args.job, args.folder, args.threads, args.model, args.drivers)
     return 0

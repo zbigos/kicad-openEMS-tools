@@ -107,7 +107,24 @@ model shows up as a `CHECK` line instead of as a strange result later.
   the rest later. With `archive: {dir: ..., remove_local: true}` in the config, the raw files are then deleted.
 - **More at once:** `-j 2 -t 8` runs two batches with eight threads each.
 
-After changing the config or the board, delete the affected folders in `work/runs`. Finished runs are never redone.
+## After changing the board
+
+Run the same command again. It keeps every run that still holds, and only repeats the groups whose model has changed:
+
+```console
+$ kicad-openems check my.yaml                  # takes seconds, needs no openEMS
+byte0/write
+  10 up to date: DQ0, DQ1, DQ2, DQ3, DQ4, DQ5, DQ6, DQ7, DM0, DQS0
+byte1/write
+  10 OUTDATED, the model has changed: DQ8, DQ9, ...
+$ kicad-openems run my.yaml                    # repeats byte1/write only
+```
+
+Both also warn about other signals that run close to a group without being simulated, such as an address trace that was moved next
+to DQ3. Its crosstalk is in no result, old or new, so `check` does not pass until it is added to the group or marked as harmless.
+
+What counts is what the solver would be given, not the board file: moving a via of byte 1 does not touch byte 0. Old runs are
+moved to `work/outdated`, not deleted. [docs/up_to_date.md](docs/up_to_date.md) says what counts as a change and what does not.
 
 ## Why it is fast
 

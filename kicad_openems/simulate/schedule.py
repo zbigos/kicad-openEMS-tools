@@ -14,7 +14,7 @@ from ..board import Board
 from ..config import Config
 from ..model.nets import Driver
 from ..results import fields
-from . import archive
+from . import archive, upkeep
 from .jobs import Job, collect, last_time
 
 POLL_SECONDS = 1.0
@@ -59,7 +59,10 @@ def batches_of(config: Config, jobs: list[Job]) -> list[Batch]:
 
 
 def run(config: Config, board: Board, config_path: Path, jobs: list[Job], parallel: int, threads: int, say: Say = print) -> bool:
-    """Simulate everything that is not done yet. Returns whether all of it worked. Ctrl-C keeps what is finished."""
+    """Simulate everything that is not done yet or is outdated. Returns whether all of it worked.
+
+    Ctrl-C keeps what is finished."""
+    bring_up_to_date(config, board, jobs, say)
     send_finished(config, jobs, say)
     waiting = batches_of(config, jobs)
     total = sum(len(batch.drivers) for batch in waiting)
@@ -92,12 +95,25 @@ def run(config: Config, board: Board, config_path: Path, jobs: list[Job], parall
     return send_finished(config, jobs, say) and ok
 
 
+def bring_up_to_date(config: Config, board: Board, jobs: list[Job], say: Say = print) -> None:
+    """After a change to the board or the config: keep the runs that still hold, move the others out of the way."""
+    for job in jobs:
+        state = upkeep.review(job, config, board)
+        for folder in upkeep.confirm(job, state):
+            say(f"archive failed: could not note in the zip of {folder} that the run still holds")
+        if place := upkeep.set_aside(job, config):
+            say(f"outdated  {job.name} [{', '.join(state.outdated)}]: the model has changed. The old runs are now in {place}")
+        if state.unknown:
+            say(f"CHECK  {job.name} [{', '.join(state.unknown)}]: finished before models had a checksum, so nobody can tell "
+                "whether they are up to date. Delete them to have them done again")
+
+
 def _start(batch: Batch, config_path: Path, threads: int, say: Say) -> Running:
     shutil.rmtree(batch.folder, ignore_errors=True)
     batch.folder.mkdir(parents=True)
     log = (batch.folder / "solver.log").open("wb")
     command = [sys.executable, "-m", "kicad_openems", "_solve", str(config_path), batch.job.name, str(batch.folder),
-               str(threads), *(driver.name for driver in batch.drivers)]
+               str(threads), batch.job.facts["model_sha256"], *(driver.name for driver in batch.drivers)]
     say(f"start  {batch.name}")
     return Running(batch, subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT), log, time.time())
 
