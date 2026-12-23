@@ -42,18 +42,39 @@ It is taken for a group in a scenario, such as `byte0/write`, since its drivers 
 | Filled ground zones in the region, with `real_planes: true` | yes |
 | A net added to the group or taken out of it, or renamed | yes, for the whole group |
 | An update of this program that builds the model differently | yes, for everything |
-| Copper of any other net, even right next to the group | no: it is not in the model |
+| Copper of any other net | no: it is not in the model. But see [signals next to a group](#signals-next-to-a-group) |
 | Anything outside the region: other bytes, other parts, silkscreen, the outline | no |
 | The order of things in the board file | no |
 | `batch`, `archive`, `work_dir`, `fields`, `field_cells` | no |
 
-Two of these deserve a second look:
-
-- **Other nets are not in the model at all.** A foreign trace right next to a byte lane does not make its runs outdated, because it
-  would not have changed them. If it matters, add it to the group.
-- **`fields: true` alone repeats nothing**, since voltages stay the same. To get the field of a finished run, delete its folder.
+`fields: true` alone repeats nothing, since voltages stay the same. To get the field of a finished run, delete its folder.
 
 The version of openEMS is not part of the checksum. After updating it, delete `work/runs` if you want everything from the new one.
+
+## Signals next to a group
+
+Only the nets of a group are in its model. If an address trace moves right next to DQ3, simulating the byte again gives the very same
+numbers, so its runs are not outdated. They are incomplete: the crosstalk from that trace was never in them.
+
+So `plan`, `run` and `check` look at the board as it is now, for tracks of other nets close to the group:
+
+```
+WARNING: CKE runs 6.0 mm next to DQ5 on F.Cu, 0.15 mm away, and is not simulated. Add it to the group, or to neighbours.ignore if it does not matter
+```
+
+With such a warning, `check` exits with 1 even if every run is up to date. The nets also end up in `run.json` as `not_simulated`, so
+that a report can show them. There are two ways to deal with one:
+
+- **Add it to the group.** That changes the model, so the group is simulated again, now with this net.
+- **Decide that it does not matter**, for example because it never switches while the group does, and list it:
+
+  ```yaml
+  neighbours: {ignore: 'VREF|RESET_N'}
+  ```
+
+A net is reported if it is closer than `gap_mm` (0.5) for more than `length_mm` (1.0), added up over the board: see
+[config.md](config.md#neighbours). It counts on the same layer, and on another one if there is no plane in between. AC ground does not
+count. Only tracks are looked at, not vias, pads or zones, and only layers that are in the stackup of the config.
 
 ## Runs and board files
 

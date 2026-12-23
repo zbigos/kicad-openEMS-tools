@@ -51,6 +51,14 @@ class Pulse:
 
 
 @dataclass
+class Neighbours:
+    """When a signal outside a group is close enough to it to be reported."""
+    gap_mm: float = 0.5
+    length_mm: float = 1.0
+    ignore: str | None = None         # regex: nets that somebody has decided do not matter
+
+
+@dataclass
 class Archive:
     dir: str | None = None            # move a zip of every finished run here
     remove_local: bool = False        # then delete the raw files
@@ -65,6 +73,7 @@ class Config:
     stackup: list[Layer] = field(default_factory=list)         # empty: take it from the board
     mesh: Mesh = field(default_factory=Mesh)
     pulse: Pulse = field(default_factory=Pulse)
+    neighbours: Neighbours = field(default_factory=Neighbours)
     archive: Archive = field(default_factory=Archive)
     work_dir: Path = Path("work")
     fields: bool = False              # also record the field under each signal layer
@@ -88,15 +97,19 @@ def load(path: str | Path) -> Config:
     config.work_dir = path.parent / config.work_dir
     config.mesh = _build(Mesh, config.mesh, "mesh")
     config.pulse = _build(Pulse, config.pulse, "pulse")
+    config.neighbours = _build(Neighbours, config.neighbours, "neighbours")
     config.archive = _build(Archive, config.archive, "archive")
     config.stackup = [_build(Layer, layer, f"stackup[{i}]") for i, layer in enumerate(config.stackup)]
     config.groups = {name: _group(name, group) for name, group in _mapping(config.groups, "groups").items()}
     if config.field_cells < 1:
         raise ValueError("field_cells must be 1 or more")
     try:
+        name = "ac_ground"
         re.compile(config.ac_ground)
+        name = "neighbours.ignore"
+        re.compile(config.neighbours.ignore or "")
     except re.error as e:
-        raise ValueError(f"ac_ground is not a valid regular expression: {e}") from e
+        raise ValueError(f"{name} is not a valid regular expression: {e}") from e
     return config
 
 

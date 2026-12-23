@@ -50,6 +50,18 @@ Halving `xy_mm` means four times the cells, and somewhat more timesteps.
 
 Changing anything here makes finished runs outdated: see [up_to_date.md](up_to_date.md).
 
+## neighbours
+
+When a signal outside a group is reported for being close to it. See [up_to_date.md](up_to_date.md#signals-next-to-a-group).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `gap_mm` | 0.5 | copper to copper. A few times the distance to the plane is far enough: coupling falls off quickly |
+| `length_mm` | 1.0 | shorter stretches than this, all together, are not reported |
+| `ignore` | none | regular expression for the last part of the names of nets that do not matter |
+
+These change no results, so finished runs stay up to date.
+
 ## archive
 
 | Key | Default | Meaning |

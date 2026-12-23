@@ -120,6 +120,9 @@ byte1/write
 $ kicad-openems run my.yaml                    # repeats byte1/write only
 ```
 
+Both also warn about other signals that run close to a group without being simulated, such as an address trace that was moved next
+to DQ3. Its crosstalk is in no result, old or new, so `check` does not pass until it is added to the group or marked as harmless.
+
 What counts is what the solver would be given, not the board file: moving a via of byte 1 does not touch byte 0. Old runs are
 moved to `work/outdated`, not deleted. [docs/up_to_date.md](docs/up_to_date.md) says what counts as a change and what does not.
 

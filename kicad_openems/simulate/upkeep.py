@@ -1,11 +1,12 @@
 """Finished runs after a change to the board or the config: which still hold, and which have to be done again."""
 import json
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ..board import Board
 from ..config import Config
 from ..model.fingerprint import fingerprint
+from ..model.neighbours import Neighbour, neighbours
 from . import archive
 from .jobs import Job, save_info
 
@@ -17,12 +18,16 @@ class State:
     outdated: list[str] = field(default_factory=list)        # the model has changed since
     unknown: list[str] = field(default_factory=list)         # from before models had a checksum
     missing: list[str] = field(default_factory=list)
+    neighbours: list[Neighbour] = field(default_factory=list)       # signals close to the group that are not in the model
 
 
 def review(job: Job, config: Config, board: Board) -> State:
     """Compare a job's finished runs with its model. Outdated ones count as not done from here on. Changes no files."""
-    job.facts["model_sha256"] = fingerprint(job.model(config, board), job.drivers)
-    state = State()
+    model = job.model(config, board)
+    state = State(neighbours=neighbours(model))
+    job.facts["model_sha256"] = fingerprint(model, job.drivers)
+    job.facts["not_simulated"] = [{**asdict(one), "gap_mm": round(one.gap_mm, 3), "length_mm": round(one.length_mm, 2)}
+                                  for one in state.neighbours]
     for driver in job.drivers:
         file = job.run_dir(driver) / "run.json"
         if not file.is_file():
@@ -36,7 +41,9 @@ def review(job: Job, config: Config, board: Board) -> State:
 
 
 def confirm(job: Job, state: State) -> list[Path]:
-    """Note in the current runs that they also hold for the board as it is now. Returns those whose zip was out of reach."""
+    """Note in the current runs that they also hold for the board as it is now, and what runs next to the group there.
+
+    Returns those whose zip was out of reach."""
     failed = []
     now = job.facts["board_sha256"]
     for driver in job.drivers:
@@ -44,9 +51,12 @@ def confirm(job: Job, state: State) -> list[Path]:
         if driver.name not in state.current:
             continue
         info = json.loads((folder / "run.json").read_text())
-        if now == info["board_sha256"] or now in info.get("also_boards", []):
+        known = now == info["board_sha256"] or now in info.get("also_boards", [])
+        if known and info.get("not_simulated") == job.facts["not_simulated"]:
             continue
-        info["also_boards"] = [*info.get("also_boards", []), now]
+        if not known:
+            info["also_boards"] = [*info.get("also_boards", []), now]
+        info["not_simulated"] = job.facts["not_simulated"]
         try:                         # the zip first: if that fails, the next time tries both again
             archive.update_info(folder, info)
         except OSError:
@@ -80,4 +90,9 @@ def describe(state: State) -> list[str]:
     lines = [(state.current, "up to date"), (state.outdated, "OUTDATED, the model has changed"),
              (state.unknown, "without a checksum of the model, so nobody can tell. Delete them to have them done again"),
              (state.missing, "not done")]
-    return [f"{len(names)} {what}: {', '.join(names)}" for names, what in lines if names]
+    return [f"{len(names)} {what}: {', '.join(names)}" for names, what in lines if names] + warnings(state)
+
+
+def warnings(state: State) -> list[str]:
+    return [f"WARNING: {one}, and is not simulated. Add it to the group, or to neighbours.ignore if it does not matter"
+            for one in state.neighbours]

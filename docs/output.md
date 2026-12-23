@@ -18,6 +18,7 @@ Every driver of every scenario has a folder `work/runs/<group>/<scenario>/<drive
 | `board` | name of the board file |
 | `board_sha256` | checksum of the board file that was simulated |
 | `also_boards` | checksums of later versions of the board that this run holds for too. Missing if there are none |
+| `not_simulated` | signals that run close to the group but are not in it, so their crosstalk is missing. One entry for each, below. On the board of the last `check` or `run` |
 | `model_sha256` | checksum of what openEMS was given. See [up_to_date.md](up_to_date.md) |
 | `fmax_ghz` | the pulse holds little energy above this, so neither do the results |
 | `group` | from the config |
@@ -37,6 +38,8 @@ A port has:
 
 To tell whether a run belongs to a board file, look for the checksum of the file in `board_sha256` and in `also_boards`. Runs
 from before 23 December 2026 have neither `model_sha256` nor `also_boards`; older ones not even `board_sha256`.
+
+An entry of `not_simulated` has `net`, the net of the group it is `next_to`, `layer`, `gap_mm` (the smallest) and `length_mm`.
 
 ## Getting a transfer function
 

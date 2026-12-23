@@ -59,7 +59,7 @@ ELSEWHERE = '  (segment (start 80 80) (end 90 80) (width 0.2) (layer "F.Cu") (ne
 @pytest.mark.parametrize("old, new", [
     ('  (net 4 "C")', '  (net 4 "C")\n  (net 10 "NEW")'),                                     # a net that is not simulated
     ("  (segment ", ELSEWHERE + "  (segment "),                                               # a track somewhere else
-    ("  (segment ", ELSEWHERE.replace("80", "22").replace("90", "25") + "  (segment ")])       # and one right there, of another net
+    ("  (segment ", ELSEWHERE.replace("80", "22").replace("90", "25") + "  (segment ")])       # one right there: see test_neighbours.py
 def test_changes_that_are_not_in_the_model(path, old, new):
     before = checksum(path)
     change(path, old, new)

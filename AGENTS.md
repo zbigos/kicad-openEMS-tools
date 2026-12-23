@@ -26,6 +26,7 @@ currents: reports and plots belong elsewhere.
 | `CHECK ... left out the ground sheet` | openEMS dropped a plane. Do not use the runs; this is a bug in the model |
 | `CHECK ... still ringing` | raise `pulse.time_ns` |
 | `FAILED` | the solver stopped. The reason is at the end of the log it names |
+| `WARNING ... is not simulated` | another signal runs close to the group, and its crosstalk is missing. Add it to the group. Use `neighbours.ignore` only if the user says that it does not matter |
 | `OUTDATED` | the model has changed since the run. `run` repeats it |
 | `the board or the config has changed since this was started` | someone saved the board or the config during a long job. Run the same command again |
 | `archive failed` | results are still in `work/runs`. Fix the directory, then run `kicad-openems archive` |

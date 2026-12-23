@@ -36,7 +36,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
     for job in jobs:
         model = job.model(config, board)
         r, cells = model.region, model.grid.cells
-        outdated = upkeep.review(job, config, board).outdated
+        state = upkeep.review(job, config, board)
+        outdated = state.outdated
         print(f"{job.name}: {len(job.drivers)} runs, {len(job.todo())} to do"
               + (f", {len(outdated)} of them because the model has changed" if outdated else ""))
         print(f"  region {r.x1 - r.x0:.1f} x {r.y1 - r.y0:.1f} mm, {cells / 1e6:.2f} Mcells, {model.steps} steps per run, "
@@ -48,8 +49,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
         for port in job.ports:
             load = f"{port.load.ohm:g} ohm" + (f" || {port.load.pf:g} pF" if port.load.pf else "")
             print(f"  {port.name:24} {port.pad.layer:7} {load}{'  drives' if port.drives else ''}")
-        for warning in model.warnings():
-            print(f"  WARNING: {warning}")
+        for warning in [f"WARNING: {text}" for text in model.warnings()] + upkeep.warnings(state):
+            print(f"  {warning}")
     return 0
 
 
@@ -59,16 +60,18 @@ def cmd_run(args: argparse.Namespace) -> int:
     if config.fields and find_spec("h5py") is None:
         raise ValueError("fields needs h5py: pip install h5py")
     for job in jobs:                        # stops here if a model is impossible, before anything runs
-        upkeep.review(job, config, board)
+        state = upkeep.review(job, config, board)
+        for warning in upkeep.warnings(state):
+            print(f"{job.name}: {warning}")
         if job.todo():
             for warning in job.model(config, board).warnings():
-                print(f"WARNING {job.name}: {warning}")
+                print(f"{job.name}: WARNING: {warning}")
     threads = args.threads or max(1, (os.cpu_count() or 1) // args.jobs)
     return 0 if schedule.run(config, board, Path(args.config), jobs, args.jobs, threads) else 1
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    """Are the finished runs still those of the board and the config? Needs no openEMS."""
+    """Are the finished runs still those of the board and the config, and is anything close to them left out? Needs no openEMS."""
     config, board, jobs = _load(args)
     complete = True
     for job in jobs:
@@ -77,7 +80,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         for folder in upkeep.confirm(job, state):
             print(f"  archive failed: could not note in the zip of {folder} that the run still holds")
             complete = False
-        complete &= not (state.outdated or state.unknown or state.missing)
+        complete &= not (state.outdated or state.unknown or state.missing or state.neighbours)
     return 0 if complete else 1
 
 
