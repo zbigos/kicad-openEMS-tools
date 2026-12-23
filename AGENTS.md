@@ -26,13 +26,23 @@ currents: reports and plots belong elsewhere.
 | `CHECK ... left out the ground sheet` | openEMS dropped a plane. Do not use the runs; this is a bug in the model |
 | `CHECK ... still ringing` | raise `pulse.time_ns` |
 | `FAILED` | the solver stopped. The reason is at the end of the log it names |
+| `OUTDATED` | the model has changed since the run. `run` repeats it |
+| `the board or the config has changed since this was started` | someone saved the board or the config during a long job. Run the same command again |
 | `archive failed` | results are still in `work/runs`. Fix the directory, then run `kicad-openems archive` |
 | `Unused primitive (type: Polygon)` in a log | a few are normal: small copper pieces between mesh lines. Many mean missing copper |
 
 Exit codes: 0 fine, 1 a simulation or the archive failed, 2 bad config, board or installation.
 
-Finished runs are never redone. After a change to the config or the board, delete the affected folders in `work/runs`,
-and ask first if they took long to make.
+## After a change to the board or the config
+
+1. Run `kicad-openems check`. It says which finished runs still hold, and notes in those that they are good for the new board
+   too, so that reports accept them. Do this even if you think that nothing relevant has changed.
+2. If runs are `OUTDATED`, tell the user which groups and how long they will take, then use `run`. It repeats only those, and
+   moves the old ones to `work/outdated`. If the change was a mistake, undo it instead: then they are up to date again.
+3. Runs `without a checksum of the model` are from an older version of this program. Nobody can tell whether they hold. Ask
+   before deleting them, if they took long to make.
+
+Never write `model_sha256` or `also_boards` by hand to avoid a simulation.
 
 ## The code
 
@@ -42,8 +52,8 @@ In `kicad_openems/`, in the order the work flows:
 |---|---|
 | `cli.py`, `config.py` | the commands, and the YAML file checked into dataclasses |
 | `board/` | `reader.py` and `sexpr.py` read `.kicad_pcb` files, `stackup.py` has the heights of the copper layers |
-| `model/` | `nets.py` goes from a group to its drivers, ports and loads, `geometry.py` makes the region, mesh and copper outlines, `copper.py` draws tracks, pads and zones, `planes.py` handles the board's real planes, `build.py` makes the openEMS model |
-| `simulate/` | `jobs.py` says what to run, where it goes, and cuts a batch into runs. `schedule.py` supervises, `solve.py` is the process that solves, `archive.py` makes the zips |
+| `model/` | `nets.py` goes from a group to its drivers, ports and loads, `geometry.py` makes the region, mesh and copper outlines, `copper.py` draws tracks, pads and zones, `planes.py` handles the board's real planes, `build.py` makes the openEMS model, `fingerprint.py` the checksum of it |
+| `simulate/` | `jobs.py` says what to run, where it goes, and cuts a batch into runs. `schedule.py` supervises, `solve.py` is the process that solves, `archive.py` makes the zips, `upkeep.py` finds runs that no longer match the board |
 | `results/` | `ports.py` reads runs back, `fields.py` cuts field recordings into one file per run |
 
 - Only `build()` in `model/build.py` and `solve.py` import openEMS, so everything else works and can be tested without it.
@@ -55,6 +65,9 @@ In `kicad_openems/`, in the order the work flows:
 - After touching the model, check `examples/impedance` against the textbook. A test does this too.
 - Heights of flat copper have to go through `level()` in `board/stackup.py`. openEMS silently drops a sheet or trace that
   is off its mesh line by the last digit of a float, and the settled voltages do not always show it.
+- Everything that openEMS is told goes through `assemble()` in `model/build.py`, on the objects it is given. The checksum of the
+  model is taken there, so a setting that takes another way would go unnoticed. The other side of this: any change to what
+  `assemble()` does makes all finished runs of every user outdated. Do that for better results, not for tidiness.
 - `run.json` marks a finished run, so it has to be written last. Other tools read it: adding a key is fine; if one changes
   its meaning or goes, raise `format` and change `docs/output.md`.
 - No Python file over 350 lines; aim for 250. `mypy kicad_openems` has to pass.

@@ -123,9 +123,15 @@ def build(model: Model, drivers: list[Driver]) -> Any:
     from CSXCAD import ContinuousStructure
     from openEMS import openEMS
 
+    fdtd = openEMS(NrTS=10**9, EndCriteria=0)         # SetMaxTime ends it; the timestep is only known later
+    assemble(model, drivers, ContinuousStructure(), fdtd)
+    return fdtd
+
+
+def assemble(model: Model, drivers: list[Driver], csx: Any, fdtd: Any) -> None:
+    """Everything that openEMS is told. fingerprint.py calls this too, with objects that only take notes."""
     if off := [name for name, z in model.stackup.z.items() if z not in model.grid.z.tolist()]:
         raise ModelError(f"{', '.join(off)}: not on a mesh line, so openEMS would leave out the copper")
-    csx = ContinuousStructure()
     lines = csx.GetGrid()
     lines.SetDeltaUnit(1e-3)
     for axis, values in zip("xyz", (model.grid.x, model.grid.y, model.grid.z)):
@@ -143,14 +149,12 @@ def build(model: Model, drivers: list[Driver]) -> Any:
 
     pulse = model.config.pulse
     total = len(drivers) * pulse.time_ns * 1e-9
-    fdtd = openEMS(NrTS=10**9, EndCriteria=0)         # SetMaxTime ends it; the timestep is only known later
     fdtd.SetCSX(csx)
     fdtd.SetGaussExcite(pulse.fmax_ghz * 0.5e9, pulse.fmax_ghz * 0.5e9)
     fdtd.SetBoundaryCond(["PEC"] * 6)
     fdtd.SetMaxTime(total)
     fdtd.SetOverSampling(8)
     _add_ports(fdtd, model, drivers, sheets)
-    return fdtd
 
 
 def _add_dielectrics(csx: Any, model: Model) -> None:

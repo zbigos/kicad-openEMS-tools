@@ -16,7 +16,9 @@ Every driver of every scenario has a folder `work/runs/<group>/<scenario>/<drive
 |---|---|
 | `format` | 1. It goes up when a key changes its meaning or is removed |
 | `board` | name of the board file |
-| `board_sha256` | checksum of the board file, to tell whether two results are of the same layout |
+| `board_sha256` | checksum of the board file that was simulated |
+| `also_boards` | checksums of later versions of the board that this run holds for too. Missing if there are none |
+| `model_sha256` | checksum of what openEMS was given. See [up_to_date.md](up_to_date.md) |
 | `fmax_ghz` | the pulse holds little energy above this, so neither do the results |
 | `group` | from the config |
 | `scenario` | from the config |
@@ -32,6 +34,9 @@ A port has:
 | net, ref, pad, layer, x, y | where it is. mm, in KiCad's coordinates |
 | ohm, pf | its load. For the driving port, ohm is the resistance of the driver |
 | excite | 1 for the driving port, -1 for the other half of a pair, 0 for all others |
+
+To tell whether a run belongs to a board file, look for the checksum of the file in `board_sha256` and in `also_boards`. Runs
+from before 23 December 2026 have neither `model_sha256` nor `also_boards`; older ones not even `board_sha256`.
 
 ## Getting a transfer function
 

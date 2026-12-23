@@ -48,6 +48,8 @@ Halving `xy_mm` means four times the cells, and somewhat more timesteps.
 | `fmax_ghz` | 5 | highest frequency of the pulse |
 | `time_ns` | 2.5 | simulated time for each driver. The pulse takes about 1.2 ns at 5 GHz, and the board has to settle after it |
 
+Changing anything here makes finished runs outdated: see [up_to_date.md](up_to_date.md).
+
 ## archive
 
 | Key | Default | Meaning |

@@ -30,6 +30,7 @@ class Job:
     settings: Scenario
     folder: Path
     facts: dict[str, Any] = field(default_factory=dict)          # copied into run.json
+    outdated: set[str] = field(default_factory=set)              # drivers with a run of an older model, see upkeep.py
 
     @property
     def name(self) -> str:
@@ -39,7 +40,7 @@ class Job:
         return self.folder / driver.name
 
     def is_done(self, driver: Driver) -> bool:
-        return (self.run_dir(driver) / "run.json").is_file()
+        return driver.name not in self.outdated and (self.run_dir(driver) / "run.json").is_file()
 
     def todo(self) -> list[Driver]:
         return [driver for driver in self.drivers if not self.is_done(driver)]
@@ -59,7 +60,7 @@ def jobs_of(config: Config, board: Board, only: list[str] | None = None) -> list
             if only and name not in only and f"{name}/{key}" not in only:
                 continue
             ports = ports_of(board, config, drivers, scenario)
-            out.append(Job(name, key, drivers, ports, scenario, config.work_dir / "runs" / name / key, facts))
+            out.append(Job(name, key, drivers, ports, scenario, config.work_dir / "runs" / name / key, dict(facts)))
     if only and not out:
         raise ValueError(f"nothing matches {only}; groups: {list(config.groups)}")
     return out
@@ -120,7 +121,10 @@ def _write_run(job: Job, driver: Driver, order: int, window: float, data: dict[s
                   y=p.pad.at[1], ohm=p.load.ohm, pf=p.load.pf, excite=driver.signs.get(p.net, 0) if p.drives else 0)
              for k, p in enumerate(job.ports)]
     info = dict(**job.facts, group=job.group, scenario=job.scenario, driver=driver.name, time_ns=window * 1e9, ports=ports)
-    # written last: a run counts as done once this file is there
+    save_info(folder, info)                                      # last: a run counts as done once this file is there
+
+
+def save_info(folder: Path, info: dict[str, Any]) -> None:
     temporary = folder / "run.json.part"
     temporary.write_text(json.dumps(info, indent=1) + "\n")
     temporary.rename(folder / "run.json")

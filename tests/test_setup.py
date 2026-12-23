@@ -80,5 +80,5 @@ def test_run_json_is_documented(tmp_path):
     job = load(small_config(tmp_path))[2][0]
     assert job.facts["fmax_ghz"] == 5 and job.facts["board"] == "board.kicad_pcb" and len(job.facts["board_sha256"]) == 64
     docs = (ROOT / "docs/output.md").read_text()
-    for key in (*job.facts, "group", "scenario", "driver", "time_ns", "ports"):
+    for key in (*job.facts, "model_sha256", "also_boards", "group", "scenario", "driver", "time_ns", "ports"):
         assert f"| `{key}` |" in docs
