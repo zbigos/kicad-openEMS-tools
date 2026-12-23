@@ -1,0 +1,56 @@
+# Agent guide
+
+This repo turns nets of a KiCad board into openEMS simulations and runs them. It stops at the raw port voltages and
+currents: reports and plots belong elsewhere.
+
+## Setting up a simulation
+
+1. **Collect the facts.** Which nets, which part drives, and for every part on them its output resistance, termination
+   and input capacitance. Take them from data sheets or the user; never make them up. Also which layers are solid
+   ground, and the stackup if the board file has none.
+2. **Write the config** (`docs/config.md`). Put nets that couple to each other in one group.
+3. **Run `kicad-openems plan`** and read all of it. Check that every pad has the load you expect and exactly one part
+   drives. Fix every `WARNING`: they mean wrong results, not slow ones.
+4. **Estimate the time** with `--speed`. If you don't know the machine's speed, start the run and read `Speed:` in
+   `work/batches/*/solver.log`. Tell the user before starting anything longer than a few minutes.
+5. **Start with one scenario**, using `--only group/scenario`. Look at `kicad-openems show`: the driven net must settle
+   where it should, and the quiet nets near 0.
+6. **Then run the rest.** On a rented or temporary machine, always use `--archive` with a directory that outlives it.
+
+## Reading what it says
+
+| Message | Meaning |
+|---|---|
+| `CHECK ... settles at` | the driven net is shorted or broken in the model. Do not use the run: check the mesh, layers and `ac_ground` |
+| `CHECK ... still ringing` | raise `pulse.time_ns` |
+| `FAILED` | the solver stopped. The reason is at the end of the log it names |
+| `archive failed` | results are still in `work/runs`. Fix the directory, then run `kicad-openems archive` |
+| `Unused primitive` in a log | normal: small copper pieces that fall between mesh lines, covered by their neighbours |
+
+Exit codes: 0 fine, 1 a simulation or the archive failed, 2 bad config, board or installation.
+
+Finished runs are never redone. After a change to the config or the board, delete the affected folders in `work/runs`,
+and ask first if they took long to make.
+
+## The code
+
+| File | Holds |
+|---|---|
+| `sexpr.py`, `board.py` | reading `.kicad_pcb` files |
+| `config.py` | the YAML file, checked into dataclasses |
+| `stackup.py` | heights of the copper layers |
+| `nets.py` | from a group to its drivers, ports and loads |
+| `geometry.py` | region, mesh and copper outlines |
+| `model.py` | the openEMS model |
+| `runs.py` | what to run, where it goes, and cutting a batch into runs |
+| `schedule.py`, `solve.py` | the process that supervises, and the one that solves |
+| `archive.py`, `results.py`, `cli.py` | zips, reading runs back, commands |
+
+- Only `model.build` and `solve.py` import openEMS, so everything else works and can be tested without it.
+- openEMS runs in a process of its own because it changes directory and can take the interpreter down with it.
+- A shared build relies on the model being linear and at rest when the next driver starts. Keep the check on what is
+  left at the end of a run.
+- `run.json` marks a finished run, so it has to be written last.
+- No Python file over 350 lines; aim for 250. `mypy kicad_openems` has to pass.
+- `pytest -m "not solver"` takes seconds. Run the full `pytest` after touching `model.py`, `runs.py` or `schedule.py`.
+- After changing the example, run it again and redraw the picture with `tools/draw_example.py`.

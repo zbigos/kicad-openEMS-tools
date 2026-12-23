@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kicad-openems"
+version = "0.1.0"
+description = "Turn nets of a KiCad board into openEMS simulations and run them"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy", "pyyaml"]
+
+[project.optional-dependencies]
+test = ["pytest", "mypy", "types-PyYAML"]
+
+[project.scripts]
+kicad-openems = "kicad_openems.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["kicad_openems*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["solver: needs openEMS and runs real simulations"]
+
+[tool.mypy]
+strict = true
+python_version = "3.10"
+
+[[tool.mypy.overrides]]
+module = ["openEMS.*", "CSXCAD.*"]
+ignore_missing_imports = true
