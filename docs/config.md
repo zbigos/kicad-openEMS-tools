@@ -10,6 +10,8 @@ One YAML file. Unknown keys are errors. Paths are relative to the file.
 | `groups` | required | the nets to simulate, below |
 | `stackup` | from the board | list of layers from top to bottom, below |
 | `work_dir` | `work` | where results go |
+| `fields` | false | also save the field under every signal layer, below |
+| `field_cells` | 1 | average the saved field over this many cells each way. `--field-cells N` does the same |
 | `batch` | 0 | drivers that share one operator build. 0 is all of a scenario, 1 is none shared. If the solver crashes, only the driver it was on and those after it are lost |
 
 ## groups
@@ -51,6 +53,28 @@ Halving `xy_mm` means four times the cells, and somewhat more timesteps.
 |---|---|---|
 | `dir` | none | zip every finished run and move it here. `--archive DIR` does the same |
 | `remove_local` | false | delete the raw files afterwards; `run.json` stays so that the run counts as done |
+
+## fields
+
+With `fields: true` (and `pip install h5py`), every run also gets `fields.npz`: the vertical electric field halfway
+between a signal layer and its nearest plane. `numpy.load` reads it.
+
+| Key | Holds |
+|---|---|
+| `F.Cu`, `B.Cu`, ... | the field as 8-bit integers from -127 to 127, `[time, y, x]`. The first row is at the smallest y |
+| `F.Cu.scale`, ... | V/m per step. The strongest field of the layer is 127 steps |
+| `F.Cu.time_ps`, ... | time of each frame, about 12 ps apart at 5 GHz |
+| `F.Cu.z_mm`, ... | height of the recorded plane, from the upper surface of the top copper |
+| `x_mm`, `y_mm` | the outer edges of the frames, in KiCad's coordinates |
+
+The field points from the layer to its plane, so the sign is flipped for layers whose plane is above them.
+
+This is for looking at, not for measuring: use the port voltages for numbers.
+
+`--field-cells N`, or `field_cells: N` in the config, averages N x N mesh cells into one, for smaller files. Neither this
+nor the 8 bits touch the simulation itself. To change it later, the run has to be repeated.
+
+Runs are then written when their batch has ended, not one by one. Use `batch: 1` for long jobs that may be interrupted.
 
 ## stackup
 

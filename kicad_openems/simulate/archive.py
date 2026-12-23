@@ -4,7 +4,7 @@ import shutil
 import zipfile
 from pathlib import Path
 
-from .config import Archive
+from ..config import Archive
 
 
 def send(run_dir: Path, settings: Archive) -> Path | None:
@@ -16,7 +16,7 @@ def send(run_dir: Path, settings: Archive) -> Path | None:
     packed = run_dir / f".{name}"
     with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as z:
         for path in _contents(run_dir):
-            z.write(path, f"{packed.stem[1:]}/{path.name}")
+            z.write(path, f"{packed.stem[1:]}/{path.relative_to(run_dir)}")
     target = Path(settings.dir).expanduser() / name
     target.parent.mkdir(parents=True, exist_ok=True)
     # Copy under another name first, so that a zip in the archive is always complete.
@@ -37,4 +37,4 @@ def is_sent(run_dir: Path) -> bool:
 
 
 def _contents(run_dir: Path) -> list[Path]:
-    return sorted(p for p in run_dir.iterdir() if p.is_file() and p.name != "archived" and not p.name.startswith("."))
+    return sorted(p for p in run_dir.rglob("*") if p.is_file() and p.name != "archived" and not p.name.startswith("."))

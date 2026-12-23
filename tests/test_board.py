@@ -5,7 +5,7 @@ import pytest
 from helpers import EXAMPLE, ROOT
 from kicad_openems import board
 from kicad_openems.board import arc_points
-from kicad_openems.sexpr import parse
+from kicad_openems.board.sexpr import parse
 
 
 def test_reads_the_example():

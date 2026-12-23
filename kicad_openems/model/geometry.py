@@ -5,10 +5,10 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from .board import Board, Point
-from .config import Mesh
+from ..board import Board, Point
+from ..board.stackup import Stackup
+from ..config import Mesh
 from .nets import Port
-from .stackup import Stackup
 
 SPEED_OF_LIGHT = 299792458.0
 

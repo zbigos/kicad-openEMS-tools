@@ -5,9 +5,9 @@ from helpers import EXAMPLE, small_config
 from kicad_openems import board, config
 from kicad_openems.board import Layer
 from kicad_openems.cli import main
-from kicad_openems.nets import parse_ohms
-from kicad_openems.runs import jobs_of
-from kicad_openems.stackup import Stackup
+from kicad_openems.model.nets import parse_ohms
+from kicad_openems.simulate.jobs import jobs_of
+from kicad_openems.board.stackup import Stackup
 
 
 def load(path):

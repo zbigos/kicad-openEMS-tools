@@ -7,7 +7,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from .runs import read_probe
+from ..simulate.jobs import read_probe
 
 Array = NDArray[np.float64]
 

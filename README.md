@@ -73,8 +73,9 @@ groups:
 
 Nets that affect each other go in one group. In every scenario each net is driven once while the others listen, so the
 file above gives 10 write runs and 10 read runs. Resistors to an AC ground need no entry: their value is read from the
-board. The stackup comes from the board too (Board Setup > Physical Stackup), unless the config has its own. Every key
-is in [docs/config.md](docs/config.md).
+board. The stackup comes from the board too (Board Setup > Physical Stackup), unless the config has its own. For
+animations, `fields: true` also saves the field over time, as in [examples/blender_demo](examples/blender_demo). Every
+key is in [docs/config.md](docs/config.md).
 
 Look before you run:
 

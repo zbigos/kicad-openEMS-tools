@@ -10,10 +10,10 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
-from .board import Board
-from .config import Config, Scenario
-from .model import Model
-from .nets import Driver, Port, drivers_of, ports_of
+from ..board import Board
+from ..config import Config, Scenario
+from ..model.build import Model
+from ..model.nets import Driver, Port, drivers_of, ports_of
 
 PROBES = ("port_ut", "port_it")          # voltage and current files of openEMS, one per port
 

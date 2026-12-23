@@ -2,8 +2,8 @@
 import re
 from dataclasses import dataclass
 
-from .board import Board, Pad
-from .config import Config, Group, Load, Scenario
+from ..board import Board, Pad
+from ..config import Config, Group, Load, Scenario
 
 
 @dataclass

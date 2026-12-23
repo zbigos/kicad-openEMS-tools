@@ -34,23 +34,22 @@ and ask first if they took long to make.
 
 ## The code
 
+In `kicad_openems/`, in the order the work flows:
+
 | File | Holds |
 |---|---|
-| `sexpr.py`, `board.py` | reading `.kicad_pcb` files |
-| `config.py` | the YAML file, checked into dataclasses |
-| `stackup.py` | heights of the copper layers |
-| `nets.py` | from a group to its drivers, ports and loads |
-| `geometry.py` | region, mesh and copper outlines |
-| `model.py` | the openEMS model |
-| `runs.py` | what to run, where it goes, and cutting a batch into runs |
-| `schedule.py`, `solve.py` | the process that supervises, and the one that solves |
-| `archive.py`, `results.py`, `cli.py` | zips, reading runs back, commands |
+| `cli.py`, `config.py` | the commands, and the YAML file checked into dataclasses |
+| `board/` | `reader.py` and `sexpr.py` read `.kicad_pcb` files, `stackup.py` has the heights of the copper layers |
+| `model/` | `nets.py` goes from a group to its drivers, ports and loads, `geometry.py` makes the region, mesh and copper outlines, `build.py` the openEMS model |
+| `simulate/` | `jobs.py` says what to run, where it goes, and cuts a batch into runs. `schedule.py` supervises, `solve.py` is the process that solves, `archive.py` makes the zips |
+| `results/` | `ports.py` reads runs back, `fields.py` cuts field recordings into one file per run |
 
-- Only `model.build` and `solve.py` import openEMS, so everything else works and can be tested without it.
+- Only `build()` in `model/build.py` and `solve.py` import openEMS, so everything else works and can be tested without it.
 - openEMS runs in a process of its own because it changes directory and can take the interpreter down with it.
 - A shared build relies on the model being linear and at rest when the next driver starts. Keep the check on what is
   left at the end of a run.
 - `run.json` marks a finished run, so it has to be written last.
 - No Python file over 350 lines; aim for 250. `mypy kicad_openems` has to pass.
-- `pytest -m "not solver"` takes seconds. Run the full `pytest` after touching `model.py`, `runs.py` or `schedule.py`.
+- `pytest -m "not solver"` takes seconds. Run the full `pytest` after touching `model/build.py` or
+  anything in `simulate/`.
 - After changing the example, run it again and redraw the picture with `tools/draw_example.py`.
