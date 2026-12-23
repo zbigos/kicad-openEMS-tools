@@ -10,7 +10,7 @@ currents: reports and plots belong elsewhere.
    ground, and the stackup if the board file has none.
 2. **Write the config** (`docs/config.md`). Put nets that couple to each other in one group.
 3. **Run `kicad-openems plan`** and read all of it. Check that every pad has the load you expect and exactly one part
-   drives. Fix every `WARNING`: they mean wrong results, not slow ones.
+   drives. Take the `xy_mm` it suggests, unless that makes the job too long. Fix every `WARNING`: they mean wrong results, not slow ones.
 4. **Estimate the time** with `--speed`. If you don't know the machine's speed, start the run and read `Speed:` in
    `work/batches/*/solver.log`. Tell the user before starting anything longer than a few minutes.
 5. **Start with one scenario**, using `--only group/scenario`. Look at `kicad-openems show`: the driven net must settle
@@ -42,7 +42,7 @@ In `kicad_openems/`, in the order the work flows:
 |---|---|
 | `cli.py`, `config.py` | the commands, and the YAML file checked into dataclasses |
 | `board/` | `reader.py` and `sexpr.py` read `.kicad_pcb` files, `stackup.py` has the heights of the copper layers |
-| `model/` | `nets.py` goes from a group to its drivers, ports and loads, `geometry.py` makes the region, mesh and copper outlines, `planes.py` handles the board's real planes, `build.py` makes the openEMS model |
+| `model/` | `nets.py` goes from a group to its drivers, ports and loads, `geometry.py` makes the region, mesh and copper outlines, `copper.py` draws tracks, pads and zones, `planes.py` handles the board's real planes, `build.py` makes the openEMS model |
 | `simulate/` | `jobs.py` says what to run, where it goes, and cuts a batch into runs. `schedule.py` supervises, `solve.py` is the process that solves, `archive.py` makes the zips |
 | `results/` | `ports.py` reads runs back, `fields.py` cuts field recordings into one file per run |
 
@@ -50,6 +50,9 @@ In `kicad_openems/`, in the order the work flows:
 - openEMS runs in a process of its own because it changes directory and can take the interpreter down with it.
 - A shared build relies on the model being linear and at rest when the next driver starts. Keep the check on what is
   left at the end of a run.
+- Flat copper goes to openEMS as boxes from `boxes()` in `model/geometry.py`, never as polygons: those are slow to set up
+  and leave loose stubs along traces, which made signals 4 % too slow.
+- After touching the model, check `examples/impedance` against the textbook. A test does this too.
 - Heights of flat copper have to go through `level()` in `board/stackup.py`. openEMS silently drops a sheet or trace that
   is off its mesh line by the last digit of a float, and the settled voltages do not always show it.
 - `run.json` marks a finished run, so it has to be written last.

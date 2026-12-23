@@ -1,4 +1,9 @@
-"""Heights of the copper layers. The top copper is just below z = 0 and z falls towards the bottom (mm)."""
+"""Heights of the copper layers. The top copper is at z = 0 and z falls towards the bottom (mm).
+
+Copper has no thickness in the model, so the layers are as far apart as the dielectric between them is thick. That keeps
+the distance from a trace to its plane, which its impedance depends on. `widening` makes up for the thickness.
+"""
+import math
 from dataclasses import dataclass
 
 from .reader import Layer
@@ -12,7 +17,7 @@ def level(z: float) -> float:
 
 @dataclass
 class Slab:
-    """The dielectric between two copper layers, from one copper centre to the next."""
+    """The dielectric between two copper layers."""
     name: str
     top: float
     bottom: float
@@ -29,11 +34,13 @@ class Stackup:
             raise ValueError(f"planes: no copper layer {unknown}; the board has {self.copper}")
         self.planes = planes
         self.z: dict[str, float] = {}
+        self.thickness = {layer.name: layer.thickness for layer in layers if layer.copper}
         z = 0.0
         for layer in layers:
             if layer.copper:
-                self.z[layer.name] = level(z - layer.thickness / 2)
-            z -= layer.thickness
+                self.z[layer.name] = level(z)
+            else:
+                z -= layer.thickness
         self.slabs = [self._slab(layers, a, b) for a, b in zip(self.copper, self.copper[1:])]
 
     def _slab(self, layers: list[Layer], upper: str, lower: str) -> Slab:
@@ -73,6 +80,14 @@ class Stackup:
         i = self.copper.index(layer)
         above = [name for name in self.copper[:i] if name in self.planes][-1:]
         return above + [name for name in self.copper[i + 1:] if name in self.planes][:1]
+
+    def widening(self, layer: str) -> float:
+        """How much wider a trace without thickness has to be to act like the real one (IPC-2141, Wheeler)."""
+        t = self.thickness[layer]
+        distances = [abs(self.z[layer] - self.z[plane]) for plane in self.planes_around(layer)]
+        if t <= 0 or not distances:
+            return 0.0
+        return t / math.pi * (1 + math.log(max(1.0, 2 * min(distances) / t)))
 
     def nearest_plane(self, z: float) -> str:
         if not self.planes:

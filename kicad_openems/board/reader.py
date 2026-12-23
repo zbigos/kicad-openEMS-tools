@@ -44,10 +44,10 @@ class Pad:
     shape: str
     layer: str
 
-    def outline(self) -> list[Point]:
-        """The copper as a polygon. Round pads are round; every other shape is taken as its rectangle."""
+    def outline(self, extra: float = 0.0) -> list[Point]:
+        """The copper as a polygon, `extra` mm wider. Round pads are round; every other shape is taken as its rectangle."""
         x, y = self.at
-        w, h = self.size
+        w, h = self.size[0] + extra, self.size[1] + extra
         if self.shape == "circle":
             return [(x + w / 2 * math.cos(k * math.pi / 8), y + w / 2 * math.sin(k * math.pi / 8)) for k in range(16)]
         c, s = math.cos(math.radians(self.angle)), math.sin(math.radians(self.angle))

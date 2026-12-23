@@ -1,10 +1,10 @@
-# Three traces from a driver to a receiver. All runs together take about a minute on two cores.
+# Three traces from a driver to a receiver. All runs together take about a minute and a half on two cores.
 board: board.kicad_pcb
 planes: [In1.Cu, In2.Cu]        # solid ground; everything else comes from the board's own stackup
 ac_ground: GND
 
-# coarse, for speed: two cells per trace. For real work use a third of the trace width or less
-mesh: {xy_mm: 0.1, via_clearance_mm: 0.2}
+# three cells per trace; `kicad-openems plan` suggests a size that fits
+mesh: {xy_mm: 0.0772, via_clearance_mm: 0.2}
 pulse: {fmax_ghz: 5, time_ns: 2.5}
 
 groups:

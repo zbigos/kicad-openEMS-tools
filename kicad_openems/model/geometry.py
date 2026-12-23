@@ -59,9 +59,20 @@ def grid_of(region: Region, stackup: Stackup, mesh: Mesh) -> Grid:
     for surface, up in ((stackup.top, 1), (stackup.bottom, -1)):
         sheet = surface + up * mesh.package_mm
         z += [surface + up * mesh.package_mm / 2]
-        z += np.linspace(sheet, surface + up * max(mesh.air_mm, 1.5 * mesh.package_mm), 3).tolist()
-    return Grid(np.arange(region.x0, region.x1 + step / 2, step), np.arange(region.y0, region.y1 + step / 2, step),
-                np.unique([level(value) for value in z]))
+        z += [sheet + up * height for height in _air(max(mesh.air_mm, 1.5 * mesh.package_mm) - mesh.package_mm, mesh.package_mm)]
+    x, y = (np.arange(first, last + step / 2, step, dtype=np.float64)
+            for first, last in ((region.x0, region.x1), (region.y0, region.y1)))
+    return Grid(x, y, np.unique([level(value) for value in z]))
+
+
+def _air(height: float, first: float, growth: float = 1.6) -> list[float]:
+    """Lines from 0 to `height`: two equal cells, or more that grow gently if those would be larger than `first`."""
+    if height <= 2 * first:
+        return [0, height / 2, height]
+    n = 2
+    while height * (growth - 1) / (growth ** n - 1) > first:
+        n += 1
+    return [height * (growth ** k - 1) / (growth ** n - 1) for k in range(n + 1)]
 
 
 def clip(outline: list[Point], r: Region) -> list[Point]:
@@ -89,6 +100,40 @@ def inside(outline: list[Point], points: NDArray[np.float64]) -> NDArray[np.bool
         if rows.any():
             odd[rows] ^= points[rows, 0] < ax + (points[rows, 1] - ay) * (bx - ax) / (by - ay)
     return odd
+
+
+def raster(outline: list[Point], grid: Grid) -> NDArray[np.bool_]:
+    """The mesh nodes in a polygon, as [y, x]. Of two opposite edges that both lie on mesh lines, one counts."""
+    out = np.zeros((len(grid.y), len(grid.x)), bool)
+    corners = np.array(outline)
+    (x0, y0), (x1, y1) = corners.min(0), corners.max(0)
+    rows, columns = (grid.y > y0 - 1e-5) & (grid.y < y1), (grid.x > x0 - 1e-5) & (grid.x < x1)
+    if rows.any() and columns.any():
+        x, y = np.meshgrid(grid.x[columns] + 1e-6, grid.y[rows] + 1e-6)      # not left to rounding
+        out[np.ix_(rows, columns)] = inside(outline, np.stack([x.ravel(), y.ravel()], 1)).reshape(x.shape)
+    return out
+
+
+def boxes(nodes: NDArray[np.bool_]) -> list[tuple[int, int, int, int]]:
+    """Rectangles (x0, x1, y0, y1 as node numbers) that hold every mesh edge with both ends in the copper, and no other.
+
+    Left to itself, openEMS makes an edge metal if its middle is in the copper. Along a trace that gives rows of loose
+    stubs, like a comb, and the signal comes out several percent too slow.
+    """
+    out = []
+    for mask, swap in ((nodes, False), (nodes.T, True)):
+        open_runs: dict[tuple[int, int], int] = {}
+        for i in range(len(mask) + 1):
+            runs = set()
+            if i < len(mask):
+                steps = np.flatnonzero(np.diff(np.concatenate([[False], mask[i], [False]]).astype(np.int8)))
+                runs = {(int(a), int(b) - 1) for a, b in zip(steps[::2], steps[1::2]) if b - a > 1}
+            for run in [run for run in open_runs if run not in runs]:
+                first = open_runs.pop(run)
+                out.append((first, i - 1, *run) if swap else (*run, first, i - 1))
+            for run in runs:
+                open_runs.setdefault(run, i)
+    return out
 
 
 def strip(a: Point, b: Point, width: float) -> list[Point]:

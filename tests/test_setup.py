@@ -65,4 +65,4 @@ def test_resistor_values(text, ohms):
 def test_stacked_dielectrics_are_combined():
     layers = [Layer("F.Cu", True, 0.035), Layer("a", False, 0.1, 4), Layer("b", False, 0.1, 2), Layer("B.Cu", True, 0.035)]
     slab = Stackup(layers, ["B.Cu"]).slabs[0]
-    assert slab.er == pytest.approx(8 / 3) and slab.top - slab.bottom == pytest.approx(0.235)
+    assert slab.er == pytest.approx(8 / 3) and slab.top - slab.bottom == pytest.approx(0.2)

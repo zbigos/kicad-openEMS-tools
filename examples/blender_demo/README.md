@@ -22,7 +22,7 @@ kicad-cli pcb export step --subst-models --include-tracks --include-pads --inclu
 ```python
 import numpy as np
 data = np.load("results/A.npz")
-data["F.Cu"]                   # -127 to 127, [time, y, x], 201 x 101 x 181
+data["F.Cu"]                   # -127 to 127, [time, y, x], 201 x 109 x 195
 data["F.Cu.scale"]             # V/m per step, if you need it
 data["F.Cu.time_ps"]           # when each frame was
 ```
@@ -42,7 +42,7 @@ In mm, in the coordinates of that STEP file: x as in KiCad, y negated, z = 0 at 
 | | x | y | z |
 |---|---|---|---|
 | Board outline | 18 to 29 | -24.2 to -17.8 | 0 to 0.69 |
-| F.Cu frames | 18.975 to 28.025 | -24.025 to -18.975 | 0.635 |
+| F.Cu frames | 18.977 to 28.005 | -24.024 to -18.977 | 0.635 |
 | B.Cu frames | the same | the same | 0.055 |
 
 - The first row is at the top of the board, as in an image file, so a sequence like the one above fits a plane of that
@@ -52,7 +52,7 @@ In mm, in the coordinates of that STEP file: x as in KiCad, y negated, z = 0 at 
 - Most of each trace is well below the strongest field, so expect to turn the gain up: 3 is a good start.
 - Every layer of every file has its own scale. For true relative brightness, multiply by `<layer>.scale`. Do that for
   B.Cu of A and B at least: there is almost nothing there, but on its own scale it looks as bright as the rest.
-- The frames are 12.4 ps apart. The pulse is visible from about frame 24 to 82, and the rest is dark.
+- The frames are 12.5 ps apart. The pulse is visible from about frame 24 to 80, and the rest is dark.
 - C goes down to B.Cu between its two vias, so its run needs both layers. For A and B, F.Cu is enough.
 
 To redo the simulation, run `kicad-openems run config.yaml`: about two minutes on two cores. New runs land in `work/`,
