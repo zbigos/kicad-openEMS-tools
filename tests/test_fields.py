@@ -46,9 +46,29 @@ def test_every_driver_gets_its_own_frames(tmp_path):
     assert data["F.Cu"].shape == (2, len(model.grid.y), len(model.grid.x))
     assert data["F.Cu.time_ps"] == pytest.approx([250, 1500])
     frame = data["F.Cu"][1]
-    assert frame[0, 2] == 2 and frame[5, 5] == 0 and frame[-1, -1] == -1
+    assert frame.dtype == np.int8 and frame[0, 2] == 127 and frame[5, 5] == 0 and frame[-1, -1] == -64
+    assert data["F.Cu.scale"] * 127 == pytest.approx(2)
     assert data["x_mm"][0] == pytest.approx(model.grid.x[0] - 0.05)
     assert data["F.Cu.z_mm"] == model.field_heights()["F.Cu"][0]
+
+
+def test_coarser_frames_average_and_keep_their_place(tmp_path):
+    job, model = planned(tmp_path)
+    model.config.field_cells = 4
+    for layer in model.field_heights():
+        write_dump(tmp_path / f"Ez_{layer}.h5", model)
+    fields.split(job, model, tmp_path, ["A", "B", "C"])
+    data = np.load(job.run_dir(job.drivers[1]) / "fields.npz")
+    rows, columns = data["F.Cu"].shape[1:]
+    assert (rows, columns) == (len(model.grid.y) // 4, len(model.grid.x) // 4)
+    assert data["F.Cu"][1, 0, 0] * data["F.Cu.scale"] == pytest.approx(2 / 16)
+    assert np.diff(data["x_mm"])[0] == pytest.approx(columns * 0.4)
+
+
+def test_field_cells_must_make_sense(tmp_path, capsys):
+    assert main(["run", str(small_config(tmp_path)), "--field-cells", "0"]) == 2
+    with pytest.raises(ValueError, match="more than"):
+        fields.coarsen(np.zeros((1, 5, 5), np.float32), 6)
 
 
 def test_unknown_axis_order_is_refused(tmp_path):
@@ -65,7 +85,7 @@ def test_the_solver_writes_a_field_under_the_driven_trace(tmp_path):
     config.write_text("fields: true\n" + config.read_text())
     assert main(["run", str(config), "--archive", str(tmp_path / "zips")]) == 0
     data = np.load(tmp_path / "work/runs/traces/forward/A/fields.npz")
-    frames = np.abs(data["F.Cu"])
+    frames = np.abs(data["F.Cu"].astype(int))
     row = frames.max(0)[:, frames.shape[2] // 2].argmax()
     y0, y1 = data["y_mm"]
     assert y0 + (row + 0.5) * (y1 - y0) / frames.shape[1] == pytest.approx(20.2, abs=0.11)     # trace A in the middle

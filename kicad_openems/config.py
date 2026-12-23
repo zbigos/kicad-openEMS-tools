@@ -68,6 +68,7 @@ class Config:
     archive: Archive = field(default_factory=Archive)
     work_dir: Path = Path("work")
     fields: bool = False              # also record the field under each signal layer
+    field_cells: int = 1              # average the recorded field over this many cells each way
     batch: int = 0                    # drivers that share one operator build; 0 = all of a scenario
 
     def is_ac_ground(self, net: str) -> bool:
@@ -89,6 +90,8 @@ def load(path: str | Path) -> Config:
     config.archive = _build(Archive, config.archive, "archive")
     config.stackup = [_build(Layer, layer, f"stackup[{i}]") for i, layer in enumerate(config.stackup)]
     config.groups = {name: _group(name, group) for name, group in _mapping(config.groups, "groups").items()}
+    if config.field_cells < 1:
+        raise ValueError("field_cells must be 1 or more")
     try:
         re.compile(config.ac_ground)
     except re.error as e:

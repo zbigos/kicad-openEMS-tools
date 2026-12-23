@@ -20,6 +20,10 @@ def _load(args: argparse.Namespace) -> tuple[Config, Board, list[Job]]:
     config = load_config(args.config)
     if getattr(args, "batch", None) is not None:
         config.batch = args.batch
+    if getattr(args, "field_cells", None) is not None:
+        if args.field_cells < 1:
+            raise ValueError("--field-cells must be 1 or more")
+        config.field_cells = args.field_cells
     if getattr(args, "archive", None):
         config.archive.dir = args.archive
     board = load_board(config.board)
@@ -104,6 +108,8 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("-j", "--jobs", type=int, default=1, help="batches at the same time")
             p.add_argument("-t", "--threads", type=int, default=0, help="threads per batch")
             p.add_argument("--batch", type=int, help="drivers per operator build; 0 = all of a scenario, 1 = none shared")
+            p.add_argument("--field-cells", type=int, metavar="N",
+                           help="with fields: true, average the saved field over N x N cells")
         if name in ("run", "archive"):
             p.add_argument("--archive", metavar="DIR", help="move a zip of every finished run here")
     p = sub.add_parser("_solve")                  # one batch, started by `run`

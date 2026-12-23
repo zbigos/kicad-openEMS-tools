@@ -3,8 +3,8 @@
 openEMS records Ez halfway between a signal layer and its nearest plane, for all drivers of a batch in one file. Here
 that is cut into one fields.npz per run. docs/config.md describes what is in it.
 """
-import math
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -43,16 +43,28 @@ def read_dump(path: Path) -> Dump:
     return times, frames
 
 
+def coarsen(frames: NDArray[np.float32], cells: int) -> NDArray[np.float32]:
+    """Average blocks of cells x cells. What is left over at the far edges is dropped."""
+    n, ny, nx = frames.shape[0], frames.shape[1] // cells, frames.shape[2] // cells
+    if not ny or not nx:
+        raise ValueError(f"field_cells {cells} is more than the {frames.shape[2]} x {frames.shape[1]} cells there are")
+    blocks = frames[:, :ny * cells, :nx * cells].reshape(n, ny, cells, nx, cells)
+    return np.asarray(blocks.mean((2, 4)), np.float32)
+
+
 def _write(path: Path, model: Model, cut: dict[str, Dump]) -> None:
-    grid, half = model.grid, model.config.mesh.xy_mm / 2
-    out: dict[str, NDArray[np.floating]] = {
-        "x_mm": np.array([grid.x[0] - half, grid.x[-1] + half]), "y_mm": np.array([grid.y[0] - half, grid.y[-1] + half])}
-    # Digits far below the strongest field are noise, and noise does not compress.
-    peak = max(float(np.abs(frames).max()) for _, frames in cut.values()) or 1.0
-    step = 2.0 ** (math.floor(math.log2(peak)) - 14)
+    """Eight bits are enough to look at. Every layer has a scale of its own, so that weak ones keep their detail."""
+    cells, xy = model.config.field_cells, model.config.mesh.xy_mm
+    out: dict[str, NDArray[Any]] = {}
     for layer, (times, frames) in cut.items():
-        out[layer] = (np.round(frames / step) * step).astype(np.float16)
+        small = coarsen(frames, cells)
+        scale = float(np.abs(small).max()) / 127 or 1.0
+        out[layer] = np.round(small / scale).astype(np.int8)
+        out[f"{layer}.scale"] = np.array(scale)
         out[f"{layer}.time_ps"] = times * 1e12
         out[f"{layer}.z_mm"] = np.array(model.field_heights()[layer][0])
+        for axis, lines, count in (("x", model.grid.x, small.shape[2]), ("y", model.grid.y, small.shape[1])):
+            first = lines[0] - xy / 2
+            out[f"{axis}_mm"] = np.array([first, first + count * cells * xy])
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(path, allow_pickle=False, **out)

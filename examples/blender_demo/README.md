@@ -22,7 +22,8 @@ kicad-cli pcb export step --subst-models --include-tracks --include-pads --inclu
 ```python
 import numpy as np
 data = np.load("results/A.npz")
-data["F.Cu"]                   # V/m, [time, y, x], 201 x 101 x 181
+data["F.Cu"]                   # -127 to 127, [time, y, x], 201 x 101 x 181
+data["F.Cu.scale"]             # V/m per step, if you need it
 data["F.Cu.time_ps"]           # when each frame was
 ```
 
@@ -30,9 +31,8 @@ data["F.Cu.time_ps"]           # when each frame was
 
 ```python
 import cv2
-frames = data["F.Cu"].astype(float)
-for k, frame in enumerate(frames / abs(frames).max()):
-    cv2.imwrite(f"/tmp/frame_{k:04d}.png", (frame * 32767 + 32768).astype(np.uint16))      # mid-grey: no field
+for k, frame in enumerate(data["F.Cu"]):
+    cv2.imwrite(f"/tmp/frame_{k:04d}.png", (frame.astype(int) + 128).astype(np.uint8))     # mid-grey: no field
 ```
 
 ## Placing them on the board
@@ -50,6 +50,8 @@ In mm, in the coordinates of that STEP file: x as in KiCad, y negated, z = 0 at 
 - Blender's own pixel arrays start at the bottom. Flip the rows (`frame[::-1]`) if you fill one directly.
 - The sign on B.Cu is flipped, because its plane is above it and not below.
 - Most of each trace is well below the strongest field, so expect to turn the gain up: 3 is a good start.
+- Every layer of every file has its own scale. For true relative brightness, multiply by `<layer>.scale`. Do that for
+  B.Cu of A and B at least: there is almost nothing there, but on its own scale it looks as bright as the rest.
 - The frames are 12.4 ps apart. The pulse is visible from about frame 24 to 82, and the rest is dark.
 - C goes down to B.Cu between its two vias, so its run needs both layers. For A and B, F.Cu is enough.
 
