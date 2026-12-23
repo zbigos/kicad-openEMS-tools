@@ -46,10 +46,12 @@ def cmd_plan(args: argparse.Namespace) -> int:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    config, _, jobs = _load(args)
+    config, board, jobs = _load(args)
     _need_openems()
+    if config.fields and find_spec("h5py") is None:
+        raise ValueError("fields needs h5py: pip install h5py")
     threads = args.threads or max(1, (os.cpu_count() or 1) // args.jobs)
-    return 0 if schedule.run(config, Path(args.config), jobs, args.jobs, threads) else 1
+    return 0 if schedule.run(config, board, Path(args.config), jobs, args.jobs, threads) else 1
 
 
 def cmd_archive(args: argparse.Namespace) -> int:

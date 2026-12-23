@@ -11,6 +11,7 @@ requires-python = ">=3.10"
 dependencies = ["numpy", "pyyaml"]
 
 [project.optional-dependencies]
+fields = ["h5py"]
 test = ["pytest", "mypy", "types-PyYAML"]
 
 [project.scripts]
@@ -28,5 +29,5 @@ strict = true
 python_version = "3.10"
 
 [[tool.mypy.overrides]]
-module = ["openEMS.*", "CSXCAD.*"]
+module = ["openEMS.*", "CSXCAD.*", "h5py.*"]
 ignore_missing_imports = true

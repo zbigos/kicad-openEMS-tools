@@ -56,6 +56,16 @@ class Model:
         """Timesteps for one driver."""
         return math.ceil(self.config.pulse.time_ns * 1e-9 / self.grid.timestep())
 
+    def field_heights(self) -> dict[str, tuple[float, str]]:
+        """{signal layer with copper of the nets: (mesh line halfway to its nearest plane, that plane)}"""
+        used = {track.layer for track in self.board.tracks if track.net in self.nets} | {p.pad.layer for p in self.ports}
+        out = {}
+        for layer in (name for name in self.stackup.copper if name in used and name not in self.stackup.planes):
+            plane = self.stackup.nearest_plane(self.stackup.z[layer])
+            middle = (self.stackup.z[layer] + self.stackup.z[plane]) / 2
+            out[layer] = (float(self.grid.z[np.argmin(np.abs(self.grid.z - middle))]), plane)
+        return out
+
     def warnings(self) -> list[str]:
         out = []
         width = min((t.width for t in self.board.tracks if t.net in self.nets), default=math.inf)
@@ -83,6 +93,10 @@ def build(model: Model, drivers: list[Driver]) -> Any:
     _add_vias(csx, model)
     _add_copper(csx, model)
     sheets = _add_packages(csx, model)
+    if model.config.fields:
+        r = model.region
+        for layer, (z, _) in model.field_heights().items():
+            csx.AddDump(f"Ez_{layer}", dump_type=0, file_type=1).AddBox([r.x0, r.y0, z], [r.x1, r.y1, z])
 
     pulse = model.config.pulse
     total = len(drivers) * pulse.time_ns * 1e-9
