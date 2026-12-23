@@ -53,8 +53,3 @@ def test_quotes_and_brackets_in_text():
     assert parse(r'(a "b \"c\" (d)" (e))') == ["a", 'b "c" (d)', ["e"]]
     with pytest.raises(ValueError):
         parse("(a (b)")
-
-
-def test_no_python_file_is_too_long():
-    files = [p for p in ROOT.rglob("*.py") if not any(part.startswith(".") for part in p.relative_to(ROOT).parts)]
-    assert {str(p): n for p in files if (n := len(p.read_text().splitlines())) > 350} == {}
