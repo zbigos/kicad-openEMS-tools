@@ -1,4 +1,5 @@
 """Run batches as separate processes, collect every run as soon as it is complete, and archive it."""
+import re
 import shutil
 import subprocess
 import sys
@@ -128,9 +129,17 @@ def _collect(config: Config, item: Running, say: Say) -> None:
         _send(config, batch.job.run_dir(driver), say)
 
 
+def _log(item: Running) -> str:
+    return (item.batch.folder / "solver.log").read_text(errors="replace")
+
+
 def _finish(item: Running, say: Say) -> bool:
     """Tidy up after a batch. The raw files go once they are split into runs; after a failure everything stays."""
     item.log.close()
+    lost = re.findall(r"Unused primitive \(type: Box\) detected in property: (?:plane|package)_([^!]+)!", _log(item))
+    if lost:
+        say(f"CHECK  {item.batch.name}: openEMS left out the ground sheet of {', '.join(sorted(set(lost)))}. "
+            "Do not use these runs")
     missing = [driver.name for driver in item.batch.drivers if not item.batch.job.is_done(driver)]
     if missing:
         log = item.batch.folder / "solver.log"

@@ -55,6 +55,10 @@ def cmd_run(args: argparse.Namespace) -> int:
     _need_openems()
     if config.fields and find_spec("h5py") is None:
         raise ValueError("fields needs h5py: pip install h5py")
+    for job in jobs:                        # stops here if a model is impossible, before anything runs
+        if job.todo():
+            for warning in job.model(config, board).warnings():
+                print(f"WARNING {job.name}: {warning}")
     threads = args.threads or max(1, (os.cpu_count() or 1) // args.jobs)
     return 0 if schedule.run(config, board, Path(args.config), jobs, args.jobs, threads) else 1
 

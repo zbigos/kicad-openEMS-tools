@@ -22,6 +22,15 @@ class Via:
     net: str
     at: Point
     size: float
+    ends: tuple[str, str] = ("F.Cu", "B.Cu")     # the outermost copper layers it reaches
+
+
+@dataclass
+class Pour:
+    """One piece of filled copper of a zone. Holes are part of the outline, joined to it by a slit of no width."""
+    net: str
+    layer: str
+    outline: list[Point]
 
 
 @dataclass
@@ -61,6 +70,7 @@ class Board:
     tracks: list[Track] = field(default_factory=list)
     vias: list[Via] = field(default_factory=list)
     pads: list[Pad] = field(default_factory=list)
+    pours: list[Pour] = field(default_factory=list)           # empty if the zones were saved without filling them
     values: dict[str, str] = field(default_factory=dict)      # footprint reference -> value
     stackup: list[Layer] = field(default_factory=list)        # top to bottom; empty if the board has none
 
@@ -80,7 +90,11 @@ def load(path: str | Path) -> Board:
         points = arc_points(_point(node, "start"), _point(node, "mid"), _point(node, "end"))
         board.tracks.append(_track(node, names, points))
     for node in children(root, "via"):
-        board.vias.append(Via(_net(node, names), _point(node, "at"), numbers(node, "size")[0]))
+        board.vias.append(Via(_net(node, names), _point(node, "at"), numbers(node, "size")[0], _ends(node)))
+    for node in children(root, "zone"):
+        for fill in children(node, "filled_polygon"):
+            layer = (values(fill, "layer") or values(node, "layer"))[0]
+            board.pours.append(Pour(_net(node, names), layer, _outline(fill)))
     for node in children(root, "footprint"):
         _add_footprint(board, node, names)
     return board
@@ -89,6 +103,21 @@ def load(path: str | Path) -> Board:
 def _point(node: Node, name: str) -> Point:
     x, y = numbers(node, name)[:2]
     return x, y
+
+
+def _ends(via: Node) -> tuple[str, str]:
+    layers = values(via, "layers")
+    return (layers[0], layers[-1]) if len(layers) > 1 else ("F.Cu", "B.Cu")
+
+
+def _outline(polygon: Node) -> list[Point]:
+    out: list[Point] = []
+    for item in child(polygon, "pts") or []:
+        if isinstance(item, list) and item[0] == "xy":
+            out.append((float(str(item[1])), float(str(item[2]))))
+        elif isinstance(item, list) and item[0] == "arc":
+            out += arc_points(_point(item, "start"), _point(item, "mid"), _point(item, "end"))
+    return out
 
 
 def _net(node: Node, names: dict[str, str]) -> str:

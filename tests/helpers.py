@@ -34,3 +34,25 @@ def fake_run(folder, driver="A"):
     (folder / "port_ut_0").write_text("% t\tv\n0\t0\n1e-12\t0.5\n")
     (folder / "run.json").write_text(json.dumps(dict(group="g", scenario="s", driver=driver, ports=[])))
     return folder
+
+
+def pour(layer, x0, x1, net="GND", y0=18.2, y1=23.8):
+    """A filled rectangle of a zone, as KiCad saves it."""
+    points = " ".join(f"(xy {x} {y})" for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)))
+    number = 1 if net == "GND" else 9
+    return (f'  (zone (net {number}) (net_name "{net}") (layer "{layer}") '
+            f'(filled_polygon (layer "{layer}") (pts {points})))\n')
+
+
+def board_with(tmp_path, *pours, edit=lambda text: text):
+    """The example's board with filled copper added, and optionally edited."""
+    text = edit((EXAMPLE / "board.kicad_pcb").read_text().rstrip()[:-1])
+    path = tmp_path / "board.kicad_pcb"
+    path.write_text(text.replace('  (net 4 "C")', '  (net 4 "C")\n  (net 9 "+1V5")', 1) + "".join(pours) + ")\n")
+    return path
+
+
+def config_for(tmp_path, board, real_planes=True, planes="[In1.Cu, In2.Cu]"):
+    path = small_config(tmp_path, old=str(EXAMPLE / "board.kicad_pcb"), new=str(board))
+    path.write_text(path.read_text().replace("[In1.Cu, In2.Cu]", planes) + f"real_planes: {str(real_planes).lower()}\n")
+    return path
