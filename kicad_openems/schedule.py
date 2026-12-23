@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
-from . import archive, results
+from . import archive, fields, results
+from .board import Board
 from .config import Config
 from .nets import Driver
 from .runs import Job, collect, last_time
@@ -54,7 +55,7 @@ def batches_of(config: Config, jobs: list[Job]) -> list[Batch]:
     return out
 
 
-def run(config: Config, config_path: Path, jobs: list[Job], parallel: int, threads: int, say: Say = print) -> bool:
+def run(config: Config, board: Board, config_path: Path, jobs: list[Job], parallel: int, threads: int, say: Say = print) -> bool:
     """Simulate everything that is not done yet. Returns whether all of it worked. Ctrl-C keeps what is finished."""
     send_finished(config, jobs, say)
     waiting = batches_of(config, jobs)
@@ -69,7 +70,11 @@ def run(config: Config, config_path: Path, jobs: list[Job], parallel: int, threa
             time.sleep(POLL_SECONDS)
             for item in list(running):
                 ended = item.process.poll() is not None
-                _collect(config, item, say)
+                _note_start(item, say)
+                if ended and config.fields:
+                    _split_fields(config, board, item, say)
+                if ended or not config.fields:      # the field file can't be read while the solver writes it
+                    _collect(config, item, say)
                 if ended:
                     running.remove(item)
                     ok &= _finish(item, say)
@@ -94,12 +99,23 @@ def _start(batch: Batch, config_path: Path, threads: int, say: Say) -> Running:
     return Running(batch, subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT), log, time.time())
 
 
+def _split_fields(config: Config, board: Board, item: Running, say: Say) -> None:
+    batch = item.batch
+    try:
+        fields.split(batch.job, batch.job.model(config, board), batch.folder, [driver.name for driver in batch.drivers])
+    except (OSError, KeyError, ValueError) as e:
+        say(f"CHECK  {batch.name}: no fields: {e}")
+
+
+def _note_start(item: Running, say: Say) -> None:
+    if item.solving_since is None and last_time(item.batch.folder / "port_ut_0") > 0:
+        item.solving_since = time.time()
+        say(f"build  {item.batch.name}: {duration(item.solving_since - item.started)}")
+
+
 def _collect(config: Config, item: Running, say: Say) -> None:
     batch, period = item.batch, config.pulse.time_ns * 1e-9
     probe = batch.folder / "port_ut_0"
-    if item.solving_since is None and last_time(probe) > 0:
-        item.solving_since = time.time()
-        say(f"build  {batch.name}: {duration(item.solving_since - item.started)}")
     for driver in collect(batch.job, batch.folder, batch.drivers, config.pulse.time_ns) if item.solving_since else []:
         share = min(1.0, last_time(probe) / (period * len(batch.drivers)))
         spent = time.time() - (item.solving_since or item.started)

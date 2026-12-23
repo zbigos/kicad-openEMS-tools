@@ -67,6 +67,7 @@ class Config:
     pulse: Pulse = field(default_factory=Pulse)
     archive: Archive = field(default_factory=Archive)
     work_dir: Path = Path("work")
+    fields: bool = False              # also record the field under each signal layer
     batch: int = 0                    # drivers that share one operator build; 0 = all of a scenario
 
     def is_ac_ground(self, net: str) -> bool:

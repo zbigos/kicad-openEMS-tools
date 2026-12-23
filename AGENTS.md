@@ -44,6 +44,7 @@ and ask first if they took long to make.
 | `model.py` | the openEMS model |
 | `runs.py` | what to run, where it goes, and cutting a batch into runs |
 | `schedule.py`, `solve.py` | the process that supervises, and the one that solves |
+| `fields.py` | field recordings, cut into one file per run |
 | `archive.py`, `results.py`, `cli.py` | zips, reading runs back, commands |
 
 - Only `model.build` and `solve.py` import openEMS, so everything else works and can be tested without it.
