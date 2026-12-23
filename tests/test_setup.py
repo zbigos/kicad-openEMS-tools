@@ -1,7 +1,9 @@
 """From a config to ports, model size and complaints. None of this needs openEMS."""
+import re
+
 import pytest
 
-from helpers import EXAMPLE, ROOT, small_config
+from helpers import EXAMPLE, ROOT, board_with, config_for, small_config
 from kicad_openems import board, config
 from kicad_openems.board import Layer
 from kicad_openems.cli import main
@@ -53,6 +55,12 @@ def test_coarse_mesh_and_short_time_are_flagged(tmp_path, capsys):
     assert main(["plan", str(path)]) == 0
     out = capsys.readouterr().out
     assert "may break up" in out and "is short for a pulse" in out
+
+
+def test_a_part_without_ground_is_found_before_running(tmp_path, capsys):
+    board = board_with(tmp_path, edit=lambda text: re.sub(r'(at 0\.8 .*)\(net 1 "GND"\)', r"\1", text))
+    assert main(["plan", str(config_for(tmp_path, board, real_planes=False))]) == 2
+    assert "U2: no ground pad" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("text, ohms", [
