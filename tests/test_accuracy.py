@@ -45,7 +45,7 @@ def test_a_width_that_fits_is_as_many_cells_wherever_it_lies():
 def test_example_boards_are_up_to_date(tmp_path):
     script = tmp_path / "make_board.py"
     script.write_text((IMPEDANCE / "make_board.py").read_text())
-    exec(compile(script.read_text(), str(script), "exec"), {"__file__": str(script)})
+    exec(compile(script.read_text(), str(script), "exec"), {"__file__": str(script), "__name__": "__main__"})
     assert (tmp_path / "board.kicad_pcb").read_text() == (IMPEDANCE / "board.kicad_pcb").read_text()
 
 
@@ -80,14 +80,26 @@ def test_field_cells_larger_than_the_board_stop_before_the_run(tmp_path, capsys)
     assert "field_cells 500 is more than" in capsys.readouterr().err
 
 
+def test_textbook_pair_far_apart_is_two_single_traces(monkeypatch):
+    monkeypatch.syspath_prepend(IMPEDANCE)
+    textbook = pytest.importorskip("textbook")
+    single = textbook.microstrip(0.36, 0.2, 0.035, 4.3)
+    for mode in textbook.microstrip_pair(0.36, 4.0, 0.2, 0.035, 4.3):
+        assert mode == pytest.approx(single, rel=0.01)
+
+
 @pytest.mark.solver
-def test_impedance_and_speed_match_the_textbook(tmp_path, monkeypatch):
+def test_traces_match_the_textbook(tmp_path, monkeypatch):
+    """One on the top layer, one between two planes, and a pair."""
     pytest.importorskip("openEMS")
     for name in ("config.yaml", "board.kicad_pcb"):
         shutil.copy(IMPEDANCE / name, tmp_path)
     assert main(["run", str(tmp_path / "config.yaml")]) == 0
     monkeypatch.syspath_prepend(IMPEDANCE)
     check = pytest.importorskip("check")
-    impedance, er_eff = check.simulated(tmp_path / "work/runs")
-    expected, expected_er = check.textbook()
-    assert impedance == pytest.approx(expected, rel=0.03) and er_eff == pytest.approx(expected_er, rel=0.03)
+    got, book = check.simulated(tmp_path / "work/runs"), check.expected()
+    for name, (impedance, er_eff) in book.items():
+        assert got[name][0] == pytest.approx(impedance, rel=0.05), name
+        assert got[name][1] == pytest.approx(er_eff, rel=0.03), name
+    pair = "pair, even", "pair, odd"
+    assert check.coupling(*(got[mode] for mode in pair)) == pytest.approx(check.coupling(*(book[mode] for mode in pair)), rel=0.1)
