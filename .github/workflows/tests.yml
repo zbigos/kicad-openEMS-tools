@@ -4,6 +4,14 @@ on:
   pull_request:
 permissions: {contents: read}
 jobs:
+  file-length:      # no Python file over 350 lines
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - run: pip install pytest
+      - run: pytest tests/test_file_length.py
   quick:            # everything that needs no openEMS
     runs-on: ubuntu-latest
     strategy:
@@ -15,3 +23,22 @@ jobs:
       - run: pip install -e ".[test,fields]"
       - run: mypy kicad_openems
       - run: pytest -m "not solver"
+  solver:           # the real simulations
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git libhdf5-dev libvtk9-dev libboost-all-dev libcgal-dev \
+            libtinyxml-dev qtbase5-dev libvtk9-qt-dev cython3 python3-pip python3-venv
+      - id: openems
+        uses: actions/cache@v4
+        with:
+          path: ~/opt/openEMS
+          key: openems-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install_openems.sh', '.github/workflows/tests.yml') }}
+      - if: steps.openems.outputs.cache-hit != 'true'
+        run: tools/install_openems.sh
+      - run: ~/opt/openEMS/venv/bin/python -m pip install -e ".[test,fields]"
+      - run: ~/opt/openEMS/venv/bin/python -c "import openEMS, CSXCAD"      # without it, pytest would skip and pass
+      - run: ~/opt/openEMS/venv/bin/python -m pytest -m solver
