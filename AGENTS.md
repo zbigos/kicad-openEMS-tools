@@ -55,7 +55,8 @@ In `kicad_openems/`, in the order the work flows:
 - After touching the model, check `examples/impedance` against the textbook. A test does this too.
 - Heights of flat copper have to go through `level()` in `board/stackup.py`. openEMS silently drops a sheet or trace that
   is off its mesh line by the last digit of a float, and the settled voltages do not always show it.
-- `run.json` marks a finished run, so it has to be written last.
+- `run.json` marks a finished run, so it has to be written last. Other tools read it: adding a key is fine; if one changes
+  its meaning or goes, raise `format` and change `docs/output.md`.
 - No Python file over 350 lines; aim for 250. `mypy kicad_openems` has to pass.
 - `pytest -m "not solver"` takes seconds. Run the full `pytest` after touching `model/build.py` or
   anything in `simulate/`.

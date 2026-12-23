@@ -47,8 +47,8 @@ def chain_matrices(folder, neighbour=0):
         return total
 
     v1, v2 = spectrum("ut", near), spectrum("ut", far)
-    # openEMS counts both currents from the pad up into the part. The far one leaves the line, the near one enters it
-    i1, i2 = -spectrum("it", near), spectrum("it", far)
+    # openEMS counts both currents from the part into the pad. The near one enters the line, the far one should leave it
+    i1, i2 = spectrum("it", near), -spectrum("it", far)
     d = v1 * i2 + v2 * i1
     a = (v1 * i1 + v2 * i2) / d
     return np.moveaxis(np.array([[a, (v1**2 - v2**2) / d], [(i1**2 - i2**2) / d, a]]), 2, 0)

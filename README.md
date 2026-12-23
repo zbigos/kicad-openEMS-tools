@@ -97,6 +97,8 @@ From Python, `kicad_openems.results.load(folder)` reads a run and gives the sett
 After each run the settled voltage is compared with the plain resistor divider. A net that is shorted or broken in the
 model shows up as a `CHECK` line instead of as a strange result later.
 
+[docs/output.md](docs/output.md) describes the files of a run, for reports and scripts of your own.
+
 ## Long jobs
 
 - **Stopping and resuming:** Ctrl-C keeps every finished run. The same command carries on with the rest.

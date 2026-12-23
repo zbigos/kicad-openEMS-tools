@@ -1,7 +1,7 @@
 """From a config to ports, model size and complaints. None of this needs openEMS."""
 import pytest
 
-from helpers import EXAMPLE, small_config
+from helpers import EXAMPLE, ROOT, small_config
 from kicad_openems import board, config
 from kicad_openems.board import Layer
 from kicad_openems.cli import main
@@ -66,3 +66,11 @@ def test_stacked_dielectrics_are_combined():
     layers = [Layer("F.Cu", True, 0.035), Layer("a", False, 0.1, 4), Layer("b", False, 0.1, 2), Layer("B.Cu", True, 0.035)]
     slab = Stackup(layers, ["B.Cu"]).slabs[0]
     assert slab.er == pytest.approx(8 / 3) and slab.top - slab.bottom == pytest.approx(0.2)
+
+
+def test_run_json_is_documented(tmp_path):
+    job = load(small_config(tmp_path))[2][0]
+    assert job.facts["fmax_ghz"] == 5 and job.facts["board"] == "board.kicad_pcb" and len(job.facts["board_sha256"]) == 64
+    docs = (ROOT / "docs/output.md").read_text()
+    for key in (*job.facts, "group", "scenario", "driver", "time_ns", "ports"):
+        assert f"| `{key}` |" in docs

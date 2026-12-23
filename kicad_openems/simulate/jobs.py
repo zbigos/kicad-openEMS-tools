@@ -3,9 +3,11 @@
 One openEMS simulation (a batch) excites several drivers in turn. Its probe files are cut at the turns, so every driver
 ends up with a folder of its own that looks as if it had been simulated alone.
 """
+import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -27,6 +29,7 @@ class Job:
     ports: list[Port]
     settings: Scenario
     folder: Path
+    facts: dict[str, Any] = field(default_factory=dict)          # copied into run.json
 
     @property
     def name(self) -> str:
@@ -48,13 +51,15 @@ class Job:
 def jobs_of(config: Config, board: Board, only: list[str] | None = None) -> list[Job]:
     """`only` holds group names or group/scenario."""
     out = []
+    facts = dict(format=1, board=config.board.name, board_sha256=hashlib.sha256(config.board.read_bytes()).hexdigest(),
+                 fmax_ghz=config.pulse.fmax_ghz)
     for name, group in config.groups.items():
         drivers = drivers_of(board, group)
         for key, scenario in group.scenarios.items():
             if only and name not in only and f"{name}/{key}" not in only:
                 continue
             ports = ports_of(board, config, drivers, scenario)
-            out.append(Job(name, key, drivers, ports, scenario, config.work_dir / "runs" / name / key))
+            out.append(Job(name, key, drivers, ports, scenario, config.work_dir / "runs" / name / key, facts))
     if only and not out:
         raise ValueError(f"nothing matches {only}; groups: {list(config.groups)}")
     return out
@@ -114,7 +119,7 @@ def _write_run(job: Job, driver: Driver, order: int, window: float, data: dict[s
     ports = [dict(number=k, name=p.name, net=p.net, ref=p.pad.ref, pad=p.pad.number, layer=p.pad.layer, x=p.pad.at[0],
                   y=p.pad.at[1], ohm=p.load.ohm, pf=p.load.pf, excite=driver.signs.get(p.net, 0) if p.drives else 0)
              for k, p in enumerate(job.ports)]
-    info = dict(group=job.group, scenario=job.scenario, driver=driver.name, time_ns=window * 1e9, ports=ports)
+    info = dict(**job.facts, group=job.group, scenario=job.scenario, driver=driver.name, time_ns=window * 1e9, ports=ports)
     # written last: a run counts as done once this file is there
     temporary = folder / "run.json.part"
     temporary.write_text(json.dumps(info, indent=1) + "\n")
