@@ -38,7 +38,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         r, cells = model.region, model.grid.cells
         state = upkeep.review(job, config, board)
         outdated = state.outdated
-        print(f"{job.name}: {len(job.drivers)} runs, {len(job.todo())} to do"
+        print(f"{job.name}: {len(job.selected())} runs, {len(job.todo())} to do"
               + (f", {len(outdated)} of them because the model has changed" if outdated else ""))
         print(f"  region {r.x1 - r.x0:.1f} x {r.y1 - r.y0:.1f} mm, {cells / 1e6:.2f} Mcells, {model.steps} steps per run, "
               f"{cells * BYTES_PER_CELL / 1e9:.1f} GB RAM")
@@ -127,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name, help=text)
         p.set_defaults(fn=fn)
         p.add_argument("config")
-        p.add_argument("--only", nargs="+", metavar="GROUP[/SCENARIO]")
+        p.add_argument("--only", nargs="+", metavar="GROUP[/SCENARIO[/NET]]")
         if name == "plan":
             p.add_argument("--speed", type=float, metavar="MCELLS_PER_S", help="solver speed, for a time estimate")
         if name == "run":

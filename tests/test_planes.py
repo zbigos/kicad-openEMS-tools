@@ -66,6 +66,17 @@ def test_reads_filled_zones_and_blind_vias(tmp_path):
     assert [p.layer for p in kicad.pours] == ["In1.Cu", "In2.Cu"]
 
 
+def test_points_in_a_jagged_outline():
+    """Against the plain rule: a point is inside if a line to the left crosses an odd number of edges."""
+    random = np.random.default_rng(1)
+    outline = [(float(x), float(y)) for x, y in random.integers(0, 9, (60, 2)) / 2]       # many corners share a height
+    points = random.integers(0, 17, (300, 2)) / 4 + (0.01, 0)
+    def plain(x, y):
+        return sum((ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay)
+                   for (ax, ay), (bx, by) in zip(outline[-1:] + outline[:-1], outline)) % 2 == 1
+    assert inside(outline, points).tolist() == [plain(x, y) for x, y in points]
+
+
 def test_holes_joined_by_a_slit_are_outside():
     square = [(0, 0), (4, 0), (4, 4), (0, 4), (0, 2), (1, 2), (1, 3), (3, 3), (3, 1), (1, 1), (1, 2), (0, 2)]
     points = np.array([(0.5, 0.5), (2, 2), (3.5, 2), (0.5, 2.5), (5, 2)])

@@ -66,7 +66,7 @@ def run(config: Config, board: Board, config_path: Path, jobs: list[Job], parall
     send_finished(config, jobs, say)
     waiting = batches_of(config, jobs)
     total = sum(len(batch.drivers) for batch in waiting)
-    say(f"{sum(len(job.drivers) for job in jobs) - total} runs done, {total} to go in {len(waiting)} batch(es)")
+    say(f"{sum(len(job.selected()) for job in jobs) - total} runs done, {total} to go in {len(waiting)} batch(es)")
     running: list[Running] = []
     ok = True
     try:

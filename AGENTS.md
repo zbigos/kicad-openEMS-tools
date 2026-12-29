@@ -16,6 +16,8 @@ currents: reports and plots belong elsewhere.
 5. **Start with one scenario**, using `--only group/scenario`. Look at `kicad-openems show`: the driven net must settle
    where it should, and the quiet nets near 0.
 6. **Then run the rest.** On a rented or temporary machine, always use `--archive` with a directory that outlives it.
+   To use several machines, give each some nets with `--only group/scenario/net`, and copy their `work/runs` together. Give all
+   of them the same board and config files. Never split a group in the config for this: that would leave out crosstalk.
 
 ## Reading what it says
 

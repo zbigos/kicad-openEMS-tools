@@ -31,6 +31,7 @@ class Job:
     folder: Path
     facts: dict[str, Any] = field(default_factory=dict)          # copied into run.json
     outdated: set[str] = field(default_factory=set)              # drivers with a run of an older model, see upkeep.py
+    wanted: set[str] | None = None                               # the drivers to run here; None for all of them
 
     @property
     def name(self) -> str:
@@ -43,26 +44,33 @@ class Job:
         return driver.name not in self.outdated and (self.run_dir(driver) / "run.json").is_file()
 
     def todo(self) -> list[Driver]:
-        return [driver for driver in self.drivers if not self.is_done(driver)]
+        return [driver for driver in self.selected() if not self.is_done(driver)]
+
+    def selected(self) -> list[Driver]:
+        return [driver for driver in self.drivers if self.wanted is None or driver.name in self.wanted]
 
     def model(self, config: Config, board: Board) -> Model:
         return Model.plan(config, board, self.ports, set(self.settings.loads))
 
 
 def jobs_of(config: Config, board: Board, only: list[str] | None = None) -> list[Job]:
-    """`only` holds group names or group/scenario."""
+    """`only` holds group, group/scenario or group/scenario/net. With single nets, the others still are in the model."""
     out = []
+    unknown = set(only or [])
     facts = dict(format=1, board=config.board.name, board_sha256=hashlib.sha256(config.board.read_bytes()).hexdigest(),
                  fmax_ghz=config.pulse.fmax_ghz)
     for name, group in config.groups.items():
         drivers = drivers_of(board, group)
         for key, scenario in group.scenarios.items():
-            if only and name not in only and f"{name}/{key}" not in only:
-                continue
-            ports = ports_of(board, config, drivers, scenario)
-            out.append(Job(name, key, drivers, ports, scenario, config.work_dir / "runs" / name / key, dict(facts)))
-    if only and not out:
-        raise ValueError(f"nothing matches {only}; groups: {list(config.groups)}")
+            whole = not only or bool({name, f"{name}/{key}"} & set(only))
+            wanted = {driver.name for driver in drivers if whole or f"{name}/{key}/{driver.name}" in (only or [])}
+            unknown -= {name, f"{name}/{key}", *(f"{name}/{key}/{driver}" for driver in wanted)}
+            if wanted:
+                ports = ports_of(board, config, drivers, scenario)          # of all nets, or crosstalk would be missing
+                out.append(Job(name, key, drivers, ports, scenario, config.work_dir / "runs" / name / key, dict(facts),
+                               wanted=None if whole else wanted))
+    if unknown:
+        raise ValueError(f"nothing matches {sorted(unknown)}; groups: {list(config.groups)}")
     return out
 
 

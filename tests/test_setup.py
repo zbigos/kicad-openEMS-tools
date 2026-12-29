@@ -33,6 +33,15 @@ def test_pairs_drive_in_opposite_directions(tmp_path):
     assert [(d.name, d.signs) for d in jobs[0].drivers] == [("C", {"C": 1}), ("AB", {"A": 1, "B": -1})]
 
 
+def test_single_nets_are_run_in_the_model_of_the_whole_group(tmp_path):
+    c, b, [everything] = load(small_config(tmp_path))
+    [job] = jobs_of(c, b, ["traces/forward/A", "traces/forward/C"])
+    assert [driver.name for driver in job.todo()] == ["A", "C"]
+    assert job.ports == everything.ports and job.drivers == everything.drivers
+    with pytest.raises(ValueError, match="nothing matches .'traces/forward/Z'"):
+        jobs_of(c, b, ["traces/forward/A", "traces/forward/Z"])
+
+
 @pytest.mark.parametrize("old, new, message", [
     ("nets: [A, B, C]", "nets: [A, Z]", "'Z': not on the board"),
     ("nets: [A, B, C]", "nets_regex: Q.*", "no net matches"),

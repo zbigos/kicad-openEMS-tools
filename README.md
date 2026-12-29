@@ -106,6 +106,9 @@ model shows up as a `CHECK` line instead of as a strange result later.
   such as a mounted network drive. If `DIR` can't be reached, the simulations go on and `kicad-openems archive` sends
   the rest later. With `archive: {dir: ..., remove_local: true}` in the config, the raw files are then deleted.
 - **More at once:** `-j 2 -t 8` runs two batches with eight threads each.
+- **On several machines:** `--only byte0/write/DQ0 byte0/write/DQ1` runs just these nets. The rest of the group stays in the
+  model, so the crosstalk is the same as when everything runs on one machine. Copy the `work/runs` folders of all machines
+  together, and `show`, `check` and reports see one finished simulation.
 
 ## After changing the board
 

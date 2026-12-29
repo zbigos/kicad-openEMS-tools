@@ -43,15 +43,28 @@ def test_close_traces_couple_more_than_distant_ones(together):
     assert run.peak("B.U2.2") > 5 * run.peak("C.U2.3") > 0
 
 
+def assert_same_signals(a, b):
+    """Compare spectra: the two runs are sampled at slightly different moments."""
+    f = np.linspace(0, 5e9, 41)
+    def spectrum(signal, time):
+        return (signal * np.exp(-2j * np.pi * f[:, None] * time)).sum(1)
+    for port in a.voltage:
+        difference = spectrum(a.voltage[port], a.time) - spectrum(b.voltage[port], b.time)
+        assert np.abs(difference).max() < 2e-3 * np.abs(spectrum(a.source, a.time)).max()
+
+
+def test_one_net_alone_gives_the_run_of_the_whole_group(together, tmp_path):
+    assert main(["run", str(small_config(tmp_path)), "--only", "traces/forward/B"]) == 0
+    assert [folder.name for folder in (tmp_path / RUNS).iterdir()] == ["B"]
+    a, b = results.load(together / RUNS / "B"), results.load(tmp_path / RUNS / "B")
+    assert a.info["model_sha256"] == b.info["model_sha256"]
+    assert_same_signals(a, b)
+
+
 def test_sharing_a_build_changes_nothing(together, tmp_path):
     assert main(["run", str(small_config(tmp_path)), "--batch", "1"]) == 0
     for name in "ABC":
-        a, b = results.load(together / RUNS / name), results.load(tmp_path / RUNS / name)
-        for port in a.voltage:
-            # Compare spectra: the two runs are sampled at slightly different moments.
-            f = np.linspace(0, 5e9, 41)
-            va, vb = ((run.voltage[port] * np.exp(-2j * np.pi * f[:, None] * run.time)).sum(1) for run in (a, b))
-            assert np.abs(va - vb).max() < 2e-3 * np.abs((a.source * np.exp(-2j * np.pi * f[:, None] * a.time)).sum(1)).max()
+        assert_same_signals(results.load(together / RUNS / name), results.load(tmp_path / RUNS / name))
 
 
 def test_finished_runs_are_archived(together):
