@@ -109,6 +109,8 @@ model shows up as a `CHECK` line instead of as a strange result later.
 - **On several machines:** `--only byte0/write/DQ0 byte0/write/DQ1` runs just these nets. The rest of the group stays in the
   model, so the crosstalk is the same as when everything runs on one machine. Copy the `work/runs` folders of all machines
   together, and `show`, `check` and reports see one finished simulation.
+- **In a container or on a rented pod:** always set the threads with `-t`, and `JOBS` for `tools/install_openems.sh`. Many
+  containers show all cores of the host, not the few that you rent.
 
 ## After changing the board
 
