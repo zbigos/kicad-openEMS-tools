@@ -140,5 +140,8 @@ def test_real_planes_match_solid_ones_until_they_are_split(tmp_path):
 @pytest.mark.solver
 @pytest.mark.parametrize("ends, reaches", [('"F.Cu" "In2.Cu"', True), ('"F.Cu" "In1.Cu"', False)])
 def test_blind_vias_reach_only_their_layers(tmp_path, ends, reaches):
+    """A via that stops too early leaves C open. Then that is no result."""
     path = config_for(tmp_path, board_with(tmp_path, edit=bury(ends)), real_planes=False, planes="[In1.Cu]")
-    assert (simulate(tmp_path, path)["C"].problems() == []) == reaches
+    assert main(["run", str(path), "--only", "traces/forward/C"]) == (0 if reaches else 1)
+    assert (tmp_path / "work/runs/traces/forward/C/run.json").exists() == reaches
+    assert (tmp_path / "work/rejected/traces/forward/C/run.json").exists() != reaches

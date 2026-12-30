@@ -39,8 +39,9 @@ def test_new_runs_are_up_to_date(together, capsys):
 
 
 def test_close_traces_couple_more_than_distant_ones(together):
+    """C hears A through the planes. With the edge of the board far away it is a third of B, see test_edges.py; the old metal walls hid it."""
     run = results.load(together / RUNS / "A")
-    assert run.peak("B.U2.2") > 5 * run.peak("C.U2.3") > 0
+    assert run.peak("B.U2.2") > 2.5 * run.peak("C.U2.3") > 0
 
 
 def assert_same_signals(a, b):
