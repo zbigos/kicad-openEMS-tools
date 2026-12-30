@@ -44,7 +44,7 @@ net_loads:
 |---|---|---|
 | `xy_mm` | 0.04 | cell size along the board. A third of the narrowest trace or less; `kicad-openems plan` suggests one that fits |
 | `dielectric_cells` | 3 | cells through each dielectric |
-| `margin_mm` | 1.0 | board around the nets that is included |
+| `margin_mm` | 1.0 | board around the nets that is included. Beyond it, the model acts as if the board went on. Crosstalk through the planes comes out a little too high near the edge; 3 mm is within 15 % |
 | `air_mm` | 0.4 | air above and below |
 | `via_clearance_mm` | 0.1 | gap between signal vias and planes. At least 1.5 cells |
 | `package_mm` | 0.15 | height of a part's ground sheet above its pads |
@@ -56,7 +56,7 @@ Halving `xy_mm` means four times the cells, and somewhat more timesteps.
 | Key | Default | Meaning |
 |---|---|---|
 | `fmax_ghz` | 5 | highest frequency of the pulse |
-| `time_ns` | 2.5 | simulated time for each driver. The pulse takes about 1.2 ns at 5 GHz, and the board has to settle after it |
+| `time_ns` | 2.5 | simulated time for each driver. The pulse takes about 1.2 ns at 5 GHz, and the board has to settle after it: a run with more than 0.1 % left at the end is rejected |
 
 Changing anything here makes finished runs outdated: see [up_to_date.md](up_to_date.md).
 
@@ -104,7 +104,8 @@ between a signal layer and its nearest plane. `numpy.load` reads it.
 
 The field points from the layer to its plane, so the sign is flipped for layers whose plane is above them.
 
-This is for looking at, not for measuring: use the port voltages for numbers.
+This is for looking at, not for measuring: use the port voltages of a run without it for numbers. Runs with `fields` are kept even if they
+still ring at the end.
 
 `--field-cells N`, or `field_cells: N` in the config, averages N x N mesh cells into one, for smaller files. Neither this
 nor the 8 bits touch the simulation itself. To change it later, the run has to be repeated.

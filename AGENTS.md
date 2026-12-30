@@ -26,7 +26,8 @@ currents: reports and plots belong elsewhere.
 | `CHECK ... settles at` | the driven net is shorted or broken in the model. Do not use the run: check the mesh, layers and `ac_ground` |
 | `WARNING ... crosses` | a trace crosses a split plane, and the model has it solid. Set `real_planes: true` |
 | `CHECK ... left out the ground sheet` | openEMS dropped a plane. Do not use the runs; this is a bug in the model |
-| `CHECK ... still ringing` | raise `pulse.time_ns` |
+| `CHECK ... still ringing` | more than 0.1 % of the pulse is left at the end. Raise `pulse.time_ns`, but first ask why it rings |
+| `REJECTED` | the run failed a check above. It is in `work/rejected`, not a result, and the rest of its batch was stopped: what rings is still there when the next driver starts. Never copy it to `runs` |
 | `FAILED` | the solver stopped. The reason is at the end of the log it names |
 | `WARNING ... is not simulated` | another signal runs close to the group, and its crosstalk is missing. Add it to the group. Use `neighbours.ignore` only if the user says that it does not matter |
 | `OUTDATED` | the model has changed since the run. `run` repeats it |
@@ -65,6 +66,8 @@ In `kicad_openems/`, in the order the work flows:
   left at the end of a run.
 - Flat copper goes to openEMS as boxes from `boxes()` in `model/geometry.py`, never as polygons: those are slow to set up
   and leave loose stubs along traces, which made signals 4 % too slow.
+- The model ends in its own wave impedance (`_add_rim`), because the board goes on there. Metal walls made it ring for many ns, and hid
+  crosstalk that goes through the planes. `tests/test_edges.py` has both, and that it hardly matters where the board is cut.
 - After touching the model, check `examples/impedance` against the textbook. A test does this too.
 - Heights of flat copper have to go through `level()` in `board/stackup.py`. openEMS silently drops a sheet or trace that
   is off its mesh line by the last digit of a float, and the settled voltages do not always show it.

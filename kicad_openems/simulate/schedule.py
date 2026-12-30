@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
-from .. import results
 from ..board import Board
 from ..config import Config
 from ..model.nets import Driver
@@ -38,6 +37,7 @@ class Running:
     process: subprocess.Popen[bytes]
     log: IO[bytes]
     started: float
+    rejected: bool = False                  # one of its runs was no good
     solving_since: float | None = None      # when the first timesteps came in, after the operator build
 
 
@@ -135,13 +135,21 @@ def _note_start(item: Running, say: Say) -> None:
 def _collect(config: Config, item: Running, say: Say) -> None:
     batch, period = item.batch, config.pulse.time_ns * 1e-9
     probe = batch.folder / "port_ut_0"
-    for driver in collect(batch.job, batch.folder, batch.drivers, config.pulse.time_ns) if item.solving_since else []:
+    if item.rejected or item.solving_since is None:
+        return
+    for driver, problems in collect(batch.job, batch.folder, batch.drivers, config.pulse.time_ns, strict=not config.fields):
+        for problem in problems:
+            say(f"CHECK  {batch.job.name}/{driver.name}: {problem}")
+        if problems and not config.fields:
+            item.rejected = True
+            say(f"REJECTED {batch.job.name}/{driver.name}: not a result. Stopping this batch, because it would spoil what comes after it. "
+                f"The files are in {batch.job.rejected_dir(driver)}")
+            item.process.terminate()
+            return
         share = min(1.0, last_time(probe) / (period * len(batch.drivers)))
         spent = time.time() - (item.solving_since or item.started)
         left = f", {duration(spent / share * (1 - share))} left in this batch" if share < 0.99 else ""
         say(f"done   {batch.job.name}/{driver.name}{left}")
-        for problem in results.load(batch.job.run_dir(driver)).problems():
-            say(f"CHECK  {batch.job.name}/{driver.name}: {problem}")
         _send(config, batch.job.run_dir(driver), say)
 
 

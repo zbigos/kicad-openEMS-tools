@@ -5,6 +5,7 @@ ends up with a folder of its own that looks as if it had been simulated alone.
 """
 import hashlib
 import json
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,10 @@ class Job:
 
     def run_dir(self, driver: Driver) -> Path:
         return self.folder / driver.name
+
+    def rejected_dir(self, driver: Driver) -> Path:
+        """Where a run stays that must not be used. Beside `runs`, so that nobody finds it there."""
+        return self.folder.parents[2] / "rejected" / self.group / self.scenario / driver.name
 
     def is_done(self, driver: Driver) -> bool:
         return driver.name not in self.outdated and (self.run_dir(driver) / "run.json").is_file()
@@ -95,8 +100,11 @@ def last_time(path: Path) -> float:
         return 0.0
 
 
-def collect(job: Job, batch_dir: Path, drivers: list[Driver], time_ns: float) -> list[Driver]:
-    """Write the runs of a batch that are complete and not written yet. Safe while the solver is still going."""
+def collect(job: Job, batch_dir: Path, drivers: list[Driver], time_ns: float, strict: bool = True) -> list[tuple[Driver, list[str]]]:
+    """Write the runs of a batch that are complete and not written yet, and say what is wrong with them. Safe while the solver is still going.
+
+    It stops at the first bad one: whatever is left of it would be in the next. A bad run goes to `rejected`, where nothing takes it for a result.
+    Not `strict`: it is kept, and the batch goes on. That is for films of the field, which are only for looking at."""
     window = time_ns * 1e-9
     probes = [batch_dir / f"{kind}_{number}" for number in range(len(job.ports)) for kind in PROBES]
     reached = min((last_time(path) for path in probes), default=0.0)
@@ -106,9 +114,12 @@ def collect(job: Job, batch_dir: Path, drivers: list[Driver], time_ns: float) ->
     if not ready:
         return []
     data = {path.name: read_probe(path) for path in probes}
+    out = []
     for i, driver in ready:
-        _write_run(job, driver, i, window, data)
-    return [driver for _, driver in ready]
+        out.append((driver, _write_run(job, driver, i, window, data, strict)))
+        if strict and out[-1][1]:
+            break
+    return out
 
 
 def _sample_time(path: Path) -> float:
@@ -117,9 +128,14 @@ def _sample_time(path: Path) -> float:
     return times[1] - times[0] if len(times) == 2 else 0.0
 
 
-def _write_run(job: Job, driver: Driver, order: int, window: float, data: dict[str, NDArray[np.float64]]) -> None:
-    folder = job.run_dir(driver)
-    folder.mkdir(parents=True, exist_ok=True)
+def _write_run(job: Job, driver: Driver, order: int, window: float, data: dict[str, NDArray[np.float64]],
+               strict: bool) -> list[str]:
+    """Returns what is wrong with the run. Nothing: it is a result."""
+    from ..results.ports import load                             # which reads probes with this module
+
+    folder = job.rejected_dir(driver)
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
     start = order * window
     for name, rows in data.items():
         part = rows[(rows[:, 0] >= start) & (rows[:, 0] < start + window)].copy()
@@ -130,7 +146,16 @@ def _write_run(job: Job, driver: Driver, order: int, window: float, data: dict[s
              for k, p in enumerate(job.ports)]
     info = dict(**job.facts, group=job.group, scenario=job.scenario, driver=driver.name, time_ns=window * 1e9, ports=ports,
                 quiet=sorted({p.net for p in job.ports} - {net for one in job.drivers for net in one.signs}))
-    save_info(folder, info)                                      # last: a run counts as done once this file is there
+    save_info(folder, info)
+    problems = load(folder).problems()
+    if problems and strict:
+        return problems
+    target = job.run_dir(driver)
+    target.mkdir(parents=True, exist_ok=True)
+    for file in sorted(folder.iterdir(), key=lambda file: file.name == "run.json"):
+        file.replace(target / file.name)                         # run.json last: a run counts as done once it is there
+    folder.rmdir()
+    return problems
 
 
 def save_info(folder: Path, info: dict[str, Any]) -> None:

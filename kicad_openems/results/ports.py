@@ -1,5 +1,6 @@
 """Read a finished run and answer simple questions about it."""
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,9 @@ from numpy.typing import NDArray
 from ..simulate.jobs import read_probe
 
 Array = NDArray[np.float64]
+
+
+STILL = 1e-3                         # of the pulse: what may be left at the end. The next driver starts on top of it
 
 
 @dataclass
@@ -38,7 +42,7 @@ class Run:
             if port["net"] == driver["net"] and abs(self.dc_gain(port["name"]) - self.expected_dc()) > 0.05:
                 out.append(f"{port['name']} settles at {self.dc_gain(port['name']):.2f} instead of {self.expected_dc():.2f}: "
                            "the net is shorted, broken or missing copper in the model")
-        if self.tail() > 1e-3:
+        if self.tail() > STILL:
             out.append(f"{self.tail():.1%} of the pulse is still ringing at the end: raise pulse.time_ns")
         return out
 
@@ -48,6 +52,8 @@ class Run:
 
     def tail(self) -> float:
         """What is left at the end, relative to the peak. Should be tiny, or the simulated time is too short."""
+        if not all(np.isfinite(v).all() for v in self.voltage.values()):
+            return math.inf                                      # the solver blew up
         last = self.time > 0.95 * self.time[-1]
         return max(float(np.abs(v[last]).max()) for v in self.voltage.values()) / float(np.abs(self.source).max())
 
@@ -59,14 +65,17 @@ def _area(values: Array, time: Array) -> float:
 def load(folder: str | Path) -> Run:
     folder = Path(folder)
     info = json.loads((folder / "run.json").read_text())
-    voltage, source, time = {}, None, None
+    probes = {port["name"]: read_probe(folder / f"port_ut_{port['number']}") for port in info["ports"]}
+    rows = min(map(len, probes.values()), default=0)             # a run can end after the last sample of some probes only
+    if rows < 2 or max(map(len, probes.values())) - rows > 1:
+        raise ValueError(f"{folder}: some probes stop early")
+    time = next(iter(probes.values()))[:rows, 0]
+    voltage = {name: probe[:rows, 1] for name, probe in probes.items()}
+    source = None
     for port in info["ports"]:
-        rows = read_probe(folder / f"port_ut_{port['number']}")
-        time = rows[:, 0]
-        voltage[port["name"]] = rows[:, 1]
         if port["excite"] == 1 and source is None:
             current = read_probe(folder / f"port_it_{port['number']}")
-            source = rows[:, 1] + port["ohm"] * np.interp(time, current[:, 0], current[:, 1])
-    if source is None or time is None:
+            source = voltage[port["name"]] + port["ohm"] * np.interp(time, current[:, 0], current[:, 1])
+    if source is None:
         raise ValueError(f"{folder}: no driving port in run.json")
     return Run(info, time, voltage, source)

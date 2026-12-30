@@ -20,9 +20,11 @@ from .nets import Driver, Port
 from .planes import connects, ground_pours, left_out, split_crossings
 
 # Where shapes overlap, the higher priority wins.
-DIELECTRIC, PLANE, ANTIPAD, COPPER, VIA, PACKAGE, PORT = 1, 10, 20, 30, 40, 50, 60
+DIELECTRIC, RIM, PLANE, ANTIPAD, COPPER, VIA, PACKAGE, PORT = 1, 5, 10, 20, 30, 40, 50, 60
 EPS0 = 8.854e-12
 LOSS_FREQUENCY = 1e9                 # where the conductivity matches the loss tangent
+WAVE_IMPEDANCE = 376.73              # ohm, of free space
+RIM_CELLS = 2
 
 
 class ModelError(ValueError):
@@ -137,6 +139,7 @@ def assemble(model: Model, drivers: list[Driver], csx: Any, fdtd: Any) -> None:
     for axis, values in zip("xyz", (model.grid.x, model.grid.y, model.grid.z)):
         lines.SetLines(axis, values)
     _add_dielectrics(csx, model)
+    _add_rim(csx, model)
     if model.config.real_planes:
         _add_ground_copper(csx, model)
     _add_vias(csx, model)
@@ -151,7 +154,7 @@ def assemble(model: Model, drivers: list[Driver], csx: Any, fdtd: Any) -> None:
     total = len(drivers) * pulse.time_ns * 1e-9
     fdtd.SetCSX(csx)
     fdtd.SetGaussExcite(pulse.fmax_ghz * 0.5e9, pulse.fmax_ghz * 0.5e9)
-    fdtd.SetBoundaryCond(["PEC"] * 6)
+    fdtd.SetBoundaryCond(["PMC"] * 4 + ["PEC"] * 2)          # see _add_rim
     fdtd.SetMaxTime(total)
     fdtd.SetOverSampling(8)
     _add_ports(fdtd, model, drivers, sheets)
@@ -166,6 +169,24 @@ def _add_dielectrics(csx: Any, model: Model) -> None:
     for name in [] if model.config.real_planes else stackup.planes:
         z = stackup.z[name]
         csx.AddMetal(f"plane_{name}").AddBox([r.x0, r.y0, z], [r.x1, r.y1, z], priority=PLANE)
+
+
+def _add_rim(csx: Any, model: Model) -> None:
+    """End the board in its own wave impedance, like a trace in a resistor: what runs between the planes leaves, as if they went on.
+
+    Metal walls throw it back, and the board rings at a few GHz for many ns. The absorbing walls of openEMS blow up where they touch
+    planes. This is a thin sheet of 377 ohm / sqrt(er) per square, and behind it a wall that lets no current pass."""
+    x, y, stackup = model.grid.x, model.grid.y, model.stackup
+    depth = RIM_CELLS * model.config.mesh.xy_mm * 1e-3
+    ring = [((x[0], y[0]), (x[RIM_CELLS], y[-1])), ((x[-1 - RIM_CELLS], y[0]), (x[-1], y[-1])),
+            ((x[0], y[0]), (x[-1], y[RIM_CELLS])), ((x[0], y[-1 - RIM_CELLS]), (x[-1], y[-1]))]
+    bottom, top = sorted((float(model.grid.z[0]), float(model.grid.z[-1])))
+    layers = [(slab.name, slab.er, slab.top, slab.bottom) for slab in stackup.slabs]
+    layers += [("air_above", 1.0, top, stackup.top), ("air_below", 1.0, stackup.bottom, bottom)]
+    for name, er, upper, lower in layers:
+        sheet = csx.AddMaterial(f"rim_{name}", epsilon=er, kappa=math.sqrt(er) / WAVE_IMPEDANCE / depth)
+        for a, b in ring:
+            sheet.AddBox([*a, upper], [*b, lower], priority=RIM)
 
 
 def _add_ground_copper(csx: Any, model: Model) -> None:
