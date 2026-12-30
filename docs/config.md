@@ -22,11 +22,21 @@ One YAML file. Unknown keys are errors. Paths are relative to the file.
 | `nets` | list of nets. The last part of the name is enough: `DQ0` for `/ddr/DQ0` |
 | `nets_regex` | regular expression for the last part of the net name, instead of `nets` |
 | `pairs` | `{name: [P net, N net]}`, driven in opposite directions |
-| `scenarios` | `{name: {drive: PART, loads: {PART: {ohm: ..., pf: ...}}}}` |
+| `quiet` | list of nets that are in the model but never driven, such as a reference voltage. Their crosstalk is recorded in every run |
+| `scenarios` | `{name: {drive: PART, loads: {PART: {ohm: ..., pf: ...}}, net_loads: {...}}}` |
 
 `loads` needs every part on these nets, except resistors whose other side is an AC ground. `ohm` is the driver's output
 resistance or the receiver's termination (use something like 10000 for an unterminated input), `pf` the capacitance
-across it.
+across it. A decoupling capacitor on a quiet net is a load of a few hundredths of an ohm: the way through its two pads is modelled.
+
+`net_loads` is for parts that look different on some nets, such as a DRAM that terminates DQ but not the address. The first regular
+expression that matches the last part of the net name and has the part counts; for all others, `loads` does:
+
+```yaml
+loads: {U1: {ohm: 40}, U2: {ohm: 10000, pf: 1.3}}
+net_loads:
+  DQ\d+: {U2: {ohm: 60, pf: 1.5}}
+```
 
 ## mesh
 

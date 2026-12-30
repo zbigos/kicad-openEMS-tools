@@ -91,3 +91,17 @@ def test_run_json_is_documented(tmp_path):
     docs = (ROOT / "docs/output.md").read_text()
     for key in (*job.facts, "model_sha256", "also_boards", "not_simulated", "group", "scenario", "driver", "time_ns", "ports"):
         assert f"| `{key}` |" in docs
+
+
+def test_quiet_nets_are_in_the_model_but_not_driven(tmp_path):
+    _, _, [job] = load(small_config(tmp_path, old="nets: [A, B, C]", new="nets: [A, C]\n    quiet: [B]"))
+    assert [driver.name for driver in job.drivers] == ["A", "C"]
+    assert {port.name: port.drives for port in job.ports}["B.U1.2"] is False
+    with pytest.raises(ValueError, match="quiet, and in nets"):
+        load(small_config(tmp_path, old="nets: [A, B, C]", new="nets: [A, B, C]\n    quiet: [B]"))
+
+
+def test_a_part_can_look_different_on_some_nets(tmp_path):
+    _, _, [job] = load(small_config(tmp_path, old="U2: {ohm: 60, pf: 1.5}}", new="U2: {ohm: 60, pf: 1.5}}, net_loads: {'[BZ]': {U2: {ohm: 9000}}}"))
+    ohms = {port.net: port.load.ohm for port in job.ports if port.pad.ref == "U2"}
+    assert ohms == {"A": 60, "B": 9000, "C": 60}

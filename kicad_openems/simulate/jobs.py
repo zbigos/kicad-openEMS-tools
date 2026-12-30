@@ -50,7 +50,7 @@ class Job:
         return [driver for driver in self.drivers if self.wanted is None or driver.name in self.wanted]
 
     def model(self, config: Config, board: Board) -> Model:
-        return Model.plan(config, board, self.ports, set(self.settings.loads))
+        return Model.plan(config, board, self.ports, self.settings.refs())
 
 
 def jobs_of(config: Config, board: Board, only: list[str] | None = None) -> list[Job]:
@@ -66,7 +66,7 @@ def jobs_of(config: Config, board: Board, only: list[str] | None = None) -> list
             wanted = {driver.name for driver in drivers if whole or f"{name}/{key}/{driver.name}" in (only or [])}
             unknown -= {name, f"{name}/{key}", *(f"{name}/{key}/{driver}" for driver in wanted)}
             if wanted:
-                ports = ports_of(board, config, drivers, scenario)          # of all nets, or crosstalk would be missing
+                ports = ports_of(board, config, drivers, scenario, group.quiet)          # of all nets, or crosstalk would be missing
                 out.append(Job(name, key, drivers, ports, scenario, config.work_dir / "runs" / name / key, dict(facts),
                                wanted=None if whole else wanted))
     if unknown:
@@ -128,7 +128,8 @@ def _write_run(job: Job, driver: Driver, order: int, window: float, data: dict[s
     ports = [dict(number=k, name=p.name, net=p.net, ref=p.pad.ref, pad=p.pad.number, layer=p.pad.layer, x=p.pad.at[0],
                   y=p.pad.at[1], ohm=p.load.ohm, pf=p.load.pf, excite=driver.signs.get(p.net, 0) if p.drives else 0)
              for k, p in enumerate(job.ports)]
-    info = dict(**job.facts, group=job.group, scenario=job.scenario, driver=driver.name, time_ns=window * 1e9, ports=ports)
+    info = dict(**job.facts, group=job.group, scenario=job.scenario, driver=driver.name, time_ns=window * 1e9, ports=ports,
+                quiet=sorted({p.net for p in job.ports} - {net for one in job.drivers for net in one.signs}))
     save_info(folder, info)                                      # last: a run counts as done once this file is there
 
 

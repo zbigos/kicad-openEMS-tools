@@ -23,6 +23,18 @@ class Scenario:
     """Which part drives, and what every part looks like meanwhile."""
     drive: str
     loads: dict[str, Load]
+    net_loads: dict[str, dict[str, Load]] = field(default_factory=dict)     # {regex: loads} for nets where a part looks different
+
+    def load(self, ref: str, net: str) -> Load | None:
+        """`net` without its sheets. The first expression that matches and has the part counts."""
+        for pattern, loads in self.net_loads.items():
+            if ref in loads and re.fullmatch(pattern, net):
+                return loads[ref]
+        return self.loads.get(ref)
+
+    def refs(self) -> set[str]:
+        """All parts with a load."""
+        return set(self.loads).union(*self.net_loads.values())
 
 
 @dataclass
@@ -32,6 +44,7 @@ class Group:
     nets: list[str] = field(default_factory=list)              # names; or
     nets_regex: str | None = None
     pairs: dict[str, list[str]] = field(default_factory=dict)  # {name: [P net, N net]}, driven differentially
+    quiet: list[str] = field(default_factory=list)             # names: in the model, but nothing drives them
 
 
 @dataclass
@@ -129,9 +142,18 @@ def _scenario(where: str, raw: Any) -> Scenario:
     scenario = _build(Scenario, raw, where)
     loads = _mapping(scenario.loads, f"{where}.loads")
     scenario.loads = {ref: _build(Load, load, f"{where}.loads.{ref}") for ref, load in loads.items()}
+    if scenario.net_loads:
+        for pattern, some in _mapping(scenario.net_loads, f"{where}.net_loads").items():
+            here = f"{where}.net_loads.{pattern}"
+            try:
+                re.compile(pattern)
+            except re.error as e:
+                raise ValueError(f"{here} is not a valid regular expression: {e}") from e
+            scenario.net_loads[pattern] = {ref: _build(Load, load, f"{here}.{ref}") for ref, load in _mapping(some, here).items()}
     if scenario.drive not in scenario.loads:
         raise ValueError(f"{where}: loads needs an entry for the driving part {scenario.drive}")
-    if bad := [ref for ref, load in scenario.loads.items() if load.ohm <= 0]:
+    every = [*scenario.loads.items(), *(one for some in scenario.net_loads.values() for one in some.items())]
+    if bad := [ref for ref, load in every if load.ohm <= 0]:
         raise ValueError(f"{where}: ohm must be above 0 for {bad}")
     return scenario
 

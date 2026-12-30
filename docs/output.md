@@ -25,6 +25,7 @@ Every driver of every scenario has a folder `work/runs/<group>/<scenario>/<drive
 | `scenario` | from the config |
 | `driver` | the net or pair that was driven |
 | `time_ns` | simulated time |
+| `quiet` | nets that no run of the group drives, because the config says so. Missing in runs from before 30 December 2026 |
 | `ports` | one entry for each pad of the group's nets |
 
 A port has:
