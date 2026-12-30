@@ -114,12 +114,19 @@ def collect(job: Job, batch_dir: Path, drivers: list[Driver], time_ns: float, st
     if not ready:
         return []
     data = {path.name: read_probe(path) for path in probes}
-    out = []
+    out: list[tuple[Driver, list[str]]] = []
     for i, driver in ready:
         out.append((driver, _write_run(job, driver, i, window, data, strict)))
-        if strict and out[-1][1]:
+        if strict and (out[-1][1] or still_rings(job, driver)):
             break
     return out
+
+
+def still_rings(job: Job, driver: Driver) -> bool:
+    """A good run after which a quiet net still rings. The next driver needs a simulation of its own."""
+    from ..results.ports import STILL, load
+
+    return job.is_done(driver) and load(job.run_dir(driver)).tail(quiet=True) > STILL
 
 
 def _sample_time(path: Path) -> float:

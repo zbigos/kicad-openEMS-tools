@@ -50,12 +50,16 @@ class Run:
         """Largest voltage at a port, relative to the largest at the source."""
         return float(np.abs(self.voltage[port]).max() / np.abs(self.source).max())
 
-    def tail(self) -> float:
-        """What is left at the end, relative to the peak. Should be tiny, or the simulated time is too short."""
+    def tail(self, quiet: bool = False) -> float:
+        """What is left at the end, relative to the peak, on the nets that something drives. Should be tiny, or the simulated time is too short.
+
+        `quiet`: on those that nothing drives. One of them can be a short at its capacitors and open at the chips, like VREF. That rings
+        for long, and nothing is wrong. But whatever comes next in the same simulation would start with it."""
         if not all(np.isfinite(v).all() for v in self.voltage.values()):
             return math.inf                                      # the solver blew up
         last = self.time > 0.95 * self.time[-1]
-        return max(float(np.abs(v[last]).max()) for v in self.voltage.values()) / float(np.abs(self.source).max())
+        names = [port["name"] for port in self.info["ports"] if (port["net"] in self.info.get("quiet", [])) == quiet]
+        return max((float(np.abs(self.voltage[name][last]).max()) for name in names), default=0.0) / float(np.abs(self.source).max())
 
 
 def _area(values: Array, time: Array) -> float:
@@ -75,7 +79,9 @@ def load(folder: str | Path) -> Run:
     for port in info["ports"]:
         if port["excite"] == 1 and source is None:
             current = read_probe(folder / f"port_it_{port['number']}")
-            source = voltage[port["name"]] + port["ohm"] * np.interp(time, current[:, 0], current[:, 1])
+            volts = voltage[port["name"]]
+            into_itself = port.get("pf", 0) * 1e-12 * np.gradient(volts, time)         # its own capacitance, before the probe
+            source = volts + port["ohm"] * (np.interp(time, current[:, 0], current[:, 1]) + into_itself)
     if source is None:
         raise ValueError(f"{folder}: no driving port in run.json")
     return Run(info, time, voltage, source)

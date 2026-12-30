@@ -14,7 +14,7 @@ from ..config import Config
 from ..model.nets import Driver
 from ..results import fields
 from . import archive, upkeep
-from .jobs import Job, collect, last_time
+from .jobs import Job, collect, last_time, still_rings
 
 POLL_SECONDS = 1.0
 Say = Callable[[str], None]
@@ -38,6 +38,7 @@ class Running:
     log: IO[bytes]
     started: float
     rejected: bool = False                  # one of its runs was no good
+    cut_short: bool = False                 # a quiet net still rings, so the drivers that are left start anew
     solving_since: float | None = None      # when the first timesteps came in, after the operator build
 
 
@@ -83,7 +84,10 @@ def run(config: Config, board: Board, config_path: Path, jobs: list[Job], parall
                     _collect(config, item, say)
                 if ended:
                     running.remove(item)
-                    ok &= _finish(item, say)
+                    if item.cut_short:
+                        waiting[:0] = _rest(item)
+                    else:
+                        ok &= _finish(item, say)
     except KeyboardInterrupt:
         say("stopping; finished runs are kept, and the same command carries on")
         ok = False
@@ -135,7 +139,7 @@ def _note_start(item: Running, say: Say) -> None:
 def _collect(config: Config, item: Running, say: Say) -> None:
     batch, period = item.batch, config.pulse.time_ns * 1e-9
     probe = batch.folder / "port_ut_0"
-    if item.rejected or item.solving_since is None:
+    if item.rejected or item.cut_short or item.solving_since is None:
         return
     for driver, problems in collect(batch.job, batch.folder, batch.drivers, config.pulse.time_ns, strict=not config.fields):
         for problem in problems:
@@ -151,6 +155,19 @@ def _collect(config: Config, item: Running, say: Say) -> None:
         left = f", {duration(spent / share * (1 - share))} left in this batch" if share < 0.99 else ""
         say(f"done   {batch.job.name}/{driver.name}{left}")
         _send(config, batch.job.run_dir(driver), say)
+        if not config.fields and driver is not batch.drivers[-1] and still_rings(batch.job, driver):
+            say(f"       {batch.job.name}: a net that nothing drives still rings. The next driver starts in a new simulation, from silence")
+            item.cut_short = True
+            item.process.terminate()
+            return
+
+
+def _rest(item: Running) -> list[Batch]:
+    """A new batch for the drivers that a batch did not get to."""
+    item.log.close()
+    shutil.rmtree(item.batch.folder)
+    left = [driver for driver in item.batch.drivers if not item.batch.job.is_done(driver)]
+    return [Batch(item.batch.job, left, item.batch.folder.with_name(f"{item.batch.job.group}.{item.batch.job.scenario}.{left[0].name}"))]
 
 
 def _log(item: Running) -> str:

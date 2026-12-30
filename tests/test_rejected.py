@@ -95,3 +95,37 @@ def test_a_film_that_rings_is_kept(job, tmp_path):
     done = collect(job, tmp_path / "batch", job.drivers, 2.5, strict=False)
     assert [driver.name for driver, _ in done] == ["A", "B"] and "ringing" in done[0][1][0]
     assert job.is_done(job.drivers[0]) and job.is_done(job.drivers[1])
+
+
+def test_a_quiet_net_may_ring_but_not_into_the_next_run(tmp_path):
+    """C is only listened to, and rings on. A counts. B would start on top of it, so it gets a simulation of its own."""
+    path = small_config(tmp_path, old="nets: [A, B, C]", new="nets: [A, B]\n    quiet: [C]")
+    c = config.load(path)
+    job = jobs_of(c, board.load(c.board))[0]
+    folder = tmp_path / "batch"
+    folder.mkdir()
+    loud = next(number for number, port in enumerate(job.ports) if port.net == "C")
+    everything = job.ports
+    job.ports = [port for port in everything if port.net != "C"]
+    write_probes(job, folder, until_ns=5)
+    job.ports = everything
+    kept = {number: [(folder / f"port_{kind}_{k}").read_text() for kind in ("ut", "it")]
+            for k, number in enumerate(n for n, port in enumerate(everything) if port.net != "C")}
+    silence = "% header\n% t/s\tvalue\n" + "".join(f"{k * 1e-11:.6g}\t0\n" for k in range(501)) + "7e-9\t0."
+    for number in range(len(everything)):
+        for kind, text in zip(("ut", "it"), kept.get(number, [silence, silence])):
+            (folder / f"port_{kind}_{number}").write_text(text)
+    add(folder, loud, lambda t: 0.01 * math.cos(1.7e10 * t) if t > 1e-9 else 0.0)
+
+    class Process:
+        stopped, returncode = False, -15
+
+        def terminate(self):
+            self.stopped = True
+
+    said: list[str] = []
+    item = schedule.Running(schedule.Batch(job, job.drivers, folder), Process(), (folder / "solver.log").open("wb"), 0.0, solving_since=0.0)
+    schedule._collect(c, item, said.append)
+    assert item.process.stopped and not item.rejected and any("from silence" in line for line in said)
+    assert [driver.name for driver in job.todo()] == ["B"] and results.load(job.run_dir(job.drivers[0])).problems() == []
+    assert [driver.name for driver in schedule._rest(item)[0].drivers] == ["B"]
