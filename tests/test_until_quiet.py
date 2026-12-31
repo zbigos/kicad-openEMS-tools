@@ -14,7 +14,10 @@ from reference import step_of_run, waveforms
 
 
 class Process:
-    stopped, returncode = False, -15
+    stopped, returncode, code = False, -15, None
+
+    def poll(self):
+        return self.code
 
     def terminate(self):
         self.stopped = True
@@ -81,8 +84,9 @@ def test_one_that_never_gets_quiet_is_rejected_at_the_longest_time(tmp_path):
     bench = Bench(tmp_path, max_ns=6)
     for ns in (2.5, 4, 5.9):
         assert not bench.until(ns, ring(0.02, 1e6)) and not bench.item.rejected
-    assert not bench.until(6, ring(0.02, 1e6)) and bench.item.rejected and bench.item.process.stopped
-    assert results.load(bench.job.rejected_dir(bench.driver)).info["time_ns"] == pytest.approx(6, abs=0.02)
+    bench.item.process.code = 0                                  # the solver ends by itself, with the last sample well before 6 ns
+    assert not bench.until(5.93, ring(0.02, 1e6)) and bench.item.rejected
+    assert results.load(bench.job.rejected_dir(bench.driver)).info["time_ns"] == pytest.approx(5.93, abs=0.02)
     assert schedule._finish(bench.item, bench.said.append) is False
 
 
@@ -110,6 +114,7 @@ def test_a_wrong_level_counts_only_once_it_is_quiet(tmp_path):
 
 def test_a_solver_that_dies_is_a_failure_and_not_a_result(tmp_path):
     bench = Bench(tmp_path)
+    bench.item.process.code = -9
     assert not bench.until(4, ring(0.02, 1e6)) and not bench.item.rejected
     assert schedule._finish(bench.item, bench.said.append) is False and "FAILED" in bench.said[-1]
 
@@ -127,6 +132,14 @@ def test_settings_that_make_no_sense(tmp_path, extra):
     path.write_text(path.read_text() + extra)
     with pytest.raises(ValueError, match="max_ns"):
         config.load(path)
+
+
+@pytest.mark.solver
+@pytest.mark.parametrize("longest", [1.1, 1.73, 2.9])
+def test_the_solver_reaches_the_end_still_ringing(simulate, longest):  # noqa: F811
+    """REJECTED, not FAILED: whoever repeats failures would pay for the same answer again and again."""
+    code, run = simulate("line30", "LINE30", (17, 0), (10000, 1.3), 1.1, pulse=dict(max_ns=longest))
+    assert code == 1 and "ringing" in " ".join(run.problems()) and run.info["time_ns"] == pytest.approx(longest, rel=0.03)
 
 
 @pytest.mark.solver

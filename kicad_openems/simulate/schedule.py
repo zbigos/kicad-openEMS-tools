@@ -175,15 +175,16 @@ def _collect(config: Config, item: Running, say: Say) -> None:
 def _quiet_after(config: Config, item: Running, say: Say) -> float | None:
     """With `max_ns`: the simulated seconds after which the only run of a batch can be collected, or None to go on."""
     job, folder, driver = item.batch.job, item.batch.folder, item.batch.drivers[0]
-    shortest, longest = config.pulse.time_ns * 1e-9, (config.pulse.max_ns or 0) * 1e-9
+    shortest = config.pulse.time_ns * 1e-9
+    at_the_end = item.process.poll() == 0               # asked before reading, so the files are complete. The last sample falls short of max_ns
     reached = min(last_time(folder / f"port_{kind}_{number}") for number in range(len(job.ports)) for kind in ("ut", "it"))
-    if job.is_done(driver) or reached < max(item.next_look, 0.999 * shortest):
+    if job.is_done(driver) or reached <= 0 or not at_the_end and reached < max(item.next_look, 0.999 * shortest):
         return None
     left = ring_down(job, folder, driver, reached, max(shortest / 5, reached / 20))         # not less than Run.tail() looks at
-    if left is None or reached >= 0.999 * longest:
+    if left is None or at_the_end:
         return reached
     say(f"       {item.batch.name}: {left:.2%} still rings after {reached * 1e9:.1f} ns, going on")
-    item.next_look = min(reached + shortest / 5, 0.999 * longest)
+    item.next_look = reached + shortest / 5
     return None
 
 
