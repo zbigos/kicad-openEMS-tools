@@ -84,7 +84,7 @@ def simulate(tmp_path):
         scenario["loads"] = {first: dict(zip(("ohm", "pf"), near)), second: dict(zip(("ohm", "pf"), far))}
         only.update(more.get("group", {}))
         scenario.update(more.get("scenario", {}))
-        config.update(groups={group: only}, pulse=dict(fmax_ghz=5, time_ns=time_ns))
+        config.update(groups={group: only}, pulse=dict(fmax_ghz=5, time_ns=time_ns, **more.get("pulse", {})))
         shutil.copy(IMPEDANCE / "board.kicad_pcb", tmp_path)
         (tmp_path / "config.yaml").write_text(yaml.safe_dump(config))
         code = main(["run", str(tmp_path / "config.yaml"), "--only", f"{group}/forward/{driver}"])

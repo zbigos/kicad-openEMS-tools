@@ -57,6 +57,7 @@ Halving `xy_mm` means four times the cells, and somewhat more timesteps.
 |---|---|---|
 | `fmax_ghz` | 5 | highest frequency of the pulse |
 | `time_ns` | 2.5 | simulated time for each driver. The pulse takes about 1.2 ns at 5 GHz, and the board has to settle after it: a run with more than 0.1 % left at the end is rejected |
+| `max_ns` | | go on after `time_ns` until less than 0.1 % is left, and reject the run only if it still rings after `max_ns`. Every driver then gets a simulation of its own, so nothing can be left of the one before. That costs one operator build per driver. Not with `fields` |
 
 Changing anything here makes finished runs outdated: see [up_to_date.md](up_to_date.md).
 

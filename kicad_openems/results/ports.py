@@ -43,23 +43,28 @@ class Run:
                 out.append(f"{port['name']} settles at {self.dc_gain(port['name']):.2f} instead of {self.expected_dc():.2f}: "
                            "the net is shorted, broken or missing copper in the model")
         if self.tail() > STILL:
-            out.append(f"{self.tail():.1%} of the pulse is still ringing at the end: raise pulse.time_ns")
+            out.append(f"{self.tail():.2%} of the pulse is still ringing at the end: raise pulse.time_ns, or set pulse.max_ns")
         return out
 
     def peak(self, port: str) -> float:
         """Largest voltage at a port, relative to the largest at the source."""
         return float(np.abs(self.voltage[port]).max() / np.abs(self.source).max())
 
-    def tail(self, quiet: bool = False) -> float:
+    def settled(self, seconds: float) -> bool:
+        """Whether the driven nets were quiet all through the last `seconds`: two tones can cancel for a moment."""
+        return self.tail(last=min(1.0, seconds / float(self.time[-1]))) <= STILL
+
+    def tail(self, quiet: bool = False, last: float = 0.05) -> float:
         """What is left at the end, relative to the peak, on the nets that something drives. Should be tiny, or the simulated time is too short.
 
+        `last`: how much of the time counts as the end.
         `quiet`: on those that nothing drives. One of them can be a short at its capacitors and open at the chips, like VREF. That rings
         for long, and nothing is wrong. But whatever comes next in the same simulation would start with it."""
         if not all(np.isfinite(v).all() for v in self.voltage.values()):
             return math.inf                                      # the solver blew up
-        last = self.time > 0.95 * self.time[-1]
+        end = self.time > (1 - last) * self.time[-1]
         names = [port["name"] for port in self.info["ports"] if (port["net"] in self.info.get("quiet", [])) == quiet]
-        return max((float(np.abs(self.voltage[name][last]).max()) for name in names), default=0.0) / float(np.abs(self.source).max())
+        return max((float(np.abs(self.voltage[name][end]).max()) for name in names), default=0.0) / float(np.abs(self.source).max())
 
 
 def _area(values: Array, time: Array) -> float:

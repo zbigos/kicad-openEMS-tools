@@ -14,7 +14,7 @@ from ..config import Config
 from ..model.nets import Driver
 from ..results import fields
 from . import archive, upkeep
-from .jobs import Job, collect, last_time, still_rings
+from .jobs import Job, collect, last_time, ring_down, still_rings
 
 POLL_SECONDS = 1.0
 Say = Callable[[str], None]
@@ -39,6 +39,7 @@ class Running:
     started: float
     rejected: bool = False                  # one of its runs was no good
     cut_short: bool = False                 # a quiet net still rings, so the drivers that are left start anew
+    next_look: float = 0.0                  # simulated seconds at which it may be quiet
     solving_since: float | None = None      # when the first timesteps came in, after the operator build
 
 
@@ -47,11 +48,11 @@ def duration(seconds: float) -> str:
 
 
 def batches_of(config: Config, jobs: list[Job]) -> list[Batch]:
-    """The drivers that still have to run, `config.batch` at a time (0: all of a job together)."""
+    """The drivers that still have to run, `config.batch` at a time (0: all of a job together). With `max_ns` one at a time."""
     out = []
     for job in jobs:
         todo = job.todo()
-        size = config.batch or len(todo) or 1
+        size = 1 if config.pulse.max_ns else config.batch or len(todo) or 1
         for i in range(0, len(todo), size):
             part = todo[i:i + size]
             folder = config.work_dir / "batches" / f"{job.group}.{job.scenario}.{part[0].name}"
@@ -137,11 +138,17 @@ def _note_start(item: Running, say: Say) -> None:
 
 
 def _collect(config: Config, item: Running, say: Say) -> None:
-    batch, period = item.batch, config.pulse.time_ns * 1e-9
+    batch, pulse = item.batch, config.pulse
+    period = pulse.time_ns * 1e-9
     probe = batch.folder / "port_ut_0"
     if item.rejected or item.cut_short or item.solving_since is None:
         return
-    for driver, problems in collect(batch.job, batch.folder, batch.drivers, config.pulse.time_ns, strict=not config.fields):
+    if pulse.max_ns:
+        reached = _quiet_after(config, item, say)
+        if reached is None:
+            return
+        period = reached
+    for driver, problems in collect(batch.job, batch.folder, batch.drivers, period * 1e9, strict=not config.fields):
         for problem in problems:
             say(f"CHECK  {batch.job.name}/{driver.name}: {problem}")
         if problems and not config.fields:
@@ -155,11 +162,29 @@ def _collect(config: Config, item: Running, say: Say) -> None:
         left = f", {duration(spent / share * (1 - share))} left in this batch" if share < 0.99 else ""
         say(f"done   {batch.job.name}/{driver.name}{left}")
         _send(config, batch.job.run_dir(driver), say)
+        if pulse.max_ns:
+            item.process.terminate()                    # it would go on to max_ns
+            return
         if not config.fields and driver is not batch.drivers[-1] and still_rings(batch.job, driver):
             say(f"       {batch.job.name}: a net that nothing drives still rings. The next driver starts in a new simulation, from silence")
             item.cut_short = True
             item.process.terminate()
             return
+
+
+def _quiet_after(config: Config, item: Running, say: Say) -> float | None:
+    """With `max_ns`: the simulated seconds after which the only run of a batch can be collected, or None to go on."""
+    job, folder, driver = item.batch.job, item.batch.folder, item.batch.drivers[0]
+    shortest, longest = config.pulse.time_ns * 1e-9, (config.pulse.max_ns or 0) * 1e-9
+    reached = min(last_time(folder / f"port_{kind}_{number}") for number in range(len(job.ports)) for kind in ("ut", "it"))
+    if job.is_done(driver) or reached < max(item.next_look, 0.999 * shortest):
+        return None
+    left = ring_down(job, folder, driver, reached, max(shortest / 5, reached / 20))         # not less than Run.tail() looks at
+    if left is None or reached >= 0.999 * longest:
+        return reached
+    say(f"       {item.batch.name}: {left:.2%} still rings after {reached * 1e9:.1f} ns, going on")
+    item.next_look = min(reached + shortest / 5, 0.999 * longest)
+    return None
 
 
 def _rest(item: Running) -> list[Batch]:

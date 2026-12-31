@@ -26,7 +26,7 @@ currents: reports and plots belong elsewhere.
 | `CHECK ... settles at` | the driven net is shorted or broken in the model. Do not use the run: check the mesh, layers and `ac_ground` |
 | `WARNING ... crosses` | a trace crosses a split plane, and the model has it solid. Set `real_planes: true` |
 | `CHECK ... left out the ground sheet` | openEMS dropped a plane. Do not use the runs; this is a bug in the model |
-| `CHECK ... still ringing` | more than 0.1 % of the pulse is left at the end. Raise `pulse.time_ns`, but first ask why it rings |
+| `CHECK ... still ringing` | more than 0.1 % of the pulse is left at the end. Set `pulse.max_ns`, or raise `pulse.time_ns`, but first ask why it rings |
 | `REJECTED` | the run failed a check above. It is in `work/rejected`, not a result, and the rest of its batch was stopped: what rings is still there when the next driver starts. Never copy it to `runs` |
 | `FAILED` | the solver stopped. The reason is at the end of the log it names |
 | `WARNING ... is not simulated` | another signal runs close to the group, and its crosstalk is missing. Add it to the group. Use `neighbours.ignore` only if the user says that it does not matter |

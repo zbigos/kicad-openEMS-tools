@@ -151,7 +151,7 @@ def assemble(model: Model, drivers: list[Driver], csx: Any, fdtd: Any) -> None:
             csx.AddDump(f"Ez_{layer}", dump_type=0, file_type=1).AddBox([r.x0, r.y0, z], [r.x1, r.y1, z])
 
     pulse = model.config.pulse
-    total = len(drivers) * pulse.time_ns * 1e-9
+    total = (pulse.max_ns or len(drivers) * pulse.time_ns) * 1e-9          # with max_ns, schedule.py ends it once it is quiet
     fdtd.SetCSX(csx)
     fdtd.SetGaussExcite(pulse.fmax_ghz * 0.5e9, pulse.fmax_ghz * 0.5e9)
     fdtd.SetBoundaryCond(["PMC"] * 4 + ["PEC"] * 2)          # see _add_rim

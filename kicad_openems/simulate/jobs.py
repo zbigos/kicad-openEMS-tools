@@ -5,7 +5,9 @@ ends up with a folder of its own that looks as if it had been simulated alone.
 """
 import hashlib
 import json
+import math
 import shutil
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -106,7 +108,7 @@ def collect(job: Job, batch_dir: Path, drivers: list[Driver], time_ns: float, st
     It stops at the first bad one: whatever is left of it would be in the next. A bad run goes to `rejected`, where nothing takes it for a result.
     Not `strict`: it is kept, and the batch goes on. That is for films of the field, which are only for looking at."""
     window = time_ns * 1e-9
-    probes = [batch_dir / f"{kind}_{number}" for number in range(len(job.ports)) for kind in PROBES]
+    probes = [batch_dir / name for name in _probes(job)]
     reached = min((last_time(path) for path in probes), default=0.0)
     slack = 1e-3 * window                                      # the last sample falls a little short of the end
     ready = [(i, driver) for i, driver in enumerate(drivers)
@@ -122,11 +124,29 @@ def collect(job: Job, batch_dir: Path, drivers: list[Driver], time_ns: float, st
     return out
 
 
+def ring_down(job: Job, batch_dir: Path, driver: Driver, reached: float, patience: float) -> float | None:
+    """What still rings on the driven nets after `reached` seconds. `patience`: how long it has to be quiet.
+
+    None: it is quiet, or the solver blew up. Then the run can be judged. Not before: a net that rings has not reached its level yet."""
+    from ..results.ports import load
+
+    data = {name: read_probe(batch_dir / name) for name in _probes(job)}
+    with tempfile.TemporaryDirectory() as folder:
+        _save(job, driver, Path(folder), 0.0, reached, data)
+        run = load(folder)
+        tail = run.tail(last=min(1.0, patience / reached))
+        return None if run.settled(patience) or not math.isfinite(tail) else tail
+
+
 def still_rings(job: Job, driver: Driver) -> bool:
     """A good run after which a quiet net still rings. The next driver needs a simulation of its own."""
     from ..results.ports import STILL, load
 
     return job.is_done(driver) and load(job.run_dir(driver)).tail(quiet=True) > STILL
+
+
+def _probes(job: Job) -> list[str]:
+    return [f"{kind}_{number}" for number in range(len(job.ports)) for kind in PROBES]
 
 
 def _sample_time(path: Path) -> float:
@@ -143,7 +163,20 @@ def _write_run(job: Job, driver: Driver, order: int, window: float, data: dict[s
     folder = job.rejected_dir(driver)
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
-    start = order * window
+    _save(job, driver, folder, order * window, window, data)
+    problems = load(folder).problems()
+    if problems and strict:
+        return problems
+    target = job.run_dir(driver)
+    target.mkdir(parents=True, exist_ok=True)
+    for file in sorted(folder.iterdir(), key=lambda file: file.name == "run.json"):
+        file.replace(target / file.name)                         # run.json last: a run counts as done once it is there
+    folder.rmdir()
+    return problems
+
+
+def _save(job: Job, driver: Driver, folder: Path, start: float, window: float, data: dict[str, NDArray[np.float64]]) -> None:
+    """The files of one run, cut out of those of the batch."""
     for name, rows in data.items():
         part = rows[(rows[:, 0] >= start) & (rows[:, 0] < start + window)].copy()
         part[:, 0] -= start
@@ -154,15 +187,6 @@ def _write_run(job: Job, driver: Driver, order: int, window: float, data: dict[s
     info = dict(**job.facts, group=job.group, scenario=job.scenario, driver=driver.name, time_ns=window * 1e9, ports=ports,
                 quiet=sorted({p.net for p in job.ports} - {net for one in job.drivers for net in one.signs}))
     save_info(folder, info)
-    problems = load(folder).problems()
-    if problems and strict:
-        return problems
-    target = job.run_dir(driver)
-    target.mkdir(parents=True, exist_ok=True)
-    for file in sorted(folder.iterdir(), key=lambda file: file.name == "run.json"):
-        file.replace(target / file.name)                         # run.json last: a run counts as done once it is there
-    folder.rmdir()
-    return problems
 
 
 def save_info(folder: Path, info: dict[str, Any]) -> None:

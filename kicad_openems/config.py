@@ -61,6 +61,7 @@ class Mesh:
 class Pulse:
     fmax_ghz: float = 5.0
     time_ns: float = 2.5              # simulated for each driver
+    max_ns: float | None = None       # go on until the nets are quiet, at most so long. Every driver gets a simulation of its own
 
 
 @dataclass
@@ -114,6 +115,10 @@ def load(path: str | Path) -> Config:
     config.archive = _build(Archive, config.archive, "archive")
     config.stackup = [_build(Layer, layer, f"stackup[{i}]") for i, layer in enumerate(config.stackup)]
     config.groups = {name: _group(name, group) for name, group in _mapping(config.groups, "groups").items()}
+    if config.pulse.max_ns is not None and config.pulse.max_ns < config.pulse.time_ns:
+        raise ValueError("pulse.max_ns must not be below time_ns, the shortest time")
+    if config.pulse.max_ns is not None and config.fields:
+        raise ValueError("pulse.max_ns does not go with fields: all films have the same length")
     if config.field_cells < 1:
         raise ValueError("field_cells must be 1 or more")
     try:
