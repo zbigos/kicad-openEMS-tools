@@ -55,16 +55,20 @@ def drivers_of(board: Board, group: Group) -> list[Driver]:
     return drivers
 
 
-def ports_of(board: Board, config: Config, drivers: list[Driver], scenario: Scenario) -> list[Port]:
-    """Every pad on the driven nets. Parts without a load in the scenario must be resistors to an AC ground."""
+def ports_of(board: Board, config: Config, drivers: list[Driver], scenario: Scenario, quiet: list[str] | None = None) -> list[Port]:
+    """Every pad on the driven nets and on the quiet ones. Parts without a load in the scenario must be resistors to an AC ground."""
     out = []
-    for net in [net for driver in drivers for net in driver.signs]:
+    driven = [net for driver in drivers for net in driver.signs]
+    silent = [find_net(board, name) for name in quiet or []]
+    if both := sorted(set(driven) & set(silent)):
+        raise ValueError(f"{', '.join(both)}: quiet, and in nets or pairs as well")
+    for net in driven + silent:
         pads = [pad for pad in board.pads if pad.net == net]
-        if scenario.drive not in [pad.ref for pad in pads]:
+        if net in driven and scenario.drive not in [pad.ref for pad in pads]:
             raise ValueError(f"{net}: the driving part {scenario.drive} has no pad on this net")
         for pad in pads:
-            load = scenario.loads.get(pad.ref) or _terminator(board, config, pad)
-            out.append(Port(net, pad, load, pad.ref == scenario.drive))
+            load = scenario.load(pad.ref, short(net)) or _terminator(board, config, pad)
+            out.append(Port(net, pad, load, net in driven and pad.ref == scenario.drive))
     return out
 
 

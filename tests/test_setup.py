@@ -33,6 +33,15 @@ def test_pairs_drive_in_opposite_directions(tmp_path):
     assert [(d.name, d.signs) for d in jobs[0].drivers] == [("C", {"C": 1}), ("AB", {"A": 1, "B": -1})]
 
 
+def test_single_nets_are_run_in_the_model_of_the_whole_group(tmp_path):
+    c, b, [everything] = load(small_config(tmp_path))
+    [job] = jobs_of(c, b, ["traces/forward/A", "traces/forward/C"])
+    assert [driver.name for driver in job.todo()] == ["A", "C"]
+    assert job.ports == everything.ports and job.drivers == everything.drivers
+    with pytest.raises(ValueError, match="nothing matches .'traces/forward/Z'"):
+        jobs_of(c, b, ["traces/forward/A", "traces/forward/Z"])
+
+
 @pytest.mark.parametrize("old, new, message", [
     ("nets: [A, B, C]", "nets: [A, Z]", "'Z': not on the board"),
     ("nets: [A, B, C]", "nets_regex: Q.*", "no net matches"),
@@ -80,5 +89,19 @@ def test_run_json_is_documented(tmp_path):
     job = load(small_config(tmp_path))[2][0]
     assert job.facts["fmax_ghz"] == 5 and job.facts["board"] == "board.kicad_pcb" and len(job.facts["board_sha256"]) == 64
     docs = (ROOT / "docs/output.md").read_text()
-    for key in (*job.facts, "group", "scenario", "driver", "time_ns", "ports"):
+    for key in (*job.facts, "model_sha256", "also_boards", "not_simulated", "group", "scenario", "driver", "time_ns", "ports"):
         assert f"| `{key}` |" in docs
+
+
+def test_quiet_nets_are_in_the_model_but_not_driven(tmp_path):
+    _, _, [job] = load(small_config(tmp_path, old="nets: [A, B, C]", new="nets: [A, C]\n    quiet: [B]"))
+    assert [driver.name for driver in job.drivers] == ["A", "C"]
+    assert {port.name: port.drives for port in job.ports}["B.U1.2"] is False
+    with pytest.raises(ValueError, match="quiet, and in nets"):
+        load(small_config(tmp_path, old="nets: [A, B, C]", new="nets: [A, B, C]\n    quiet: [B]"))
+
+
+def test_a_part_can_look_different_on_some_nets(tmp_path):
+    _, _, [job] = load(small_config(tmp_path, old="U2: {ohm: 60, pf: 1.5}}", new="U2: {ohm: 60, pf: 1.5}}, net_loads: {'[BZ]': {U2: {ohm: 9000}}}"))
+    ohms = {port.net: port.load.ohm for port in job.ports if port.pad.ref == "U2"}
+    assert ohms == {"A": 60, "B": 9000, "C": 60}

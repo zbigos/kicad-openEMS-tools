@@ -3,6 +3,7 @@ import json
 import shutil
 import zipfile
 from pathlib import Path
+from typing import Any
 
 from ..config import Archive
 
@@ -30,6 +31,23 @@ def send(run_dir: Path, settings: Archive) -> Path | None:
             if path.name != "run.json":            # stays, so that the run still counts as done
                 path.unlink()
     return target
+
+
+def update_info(run_dir: Path, info: dict[str, Any]) -> None:
+    """Replace run.json in the zip of a run. Nothing happens if the run was never archived or its zip is gone."""
+    if not is_sent(run_dir):
+        return
+    target = Path((run_dir / "archived").read_text().strip())
+    if not target.parent.is_dir():
+        raise OSError(f"{target.parent} can't be reached")
+    if not target.is_file():
+        return
+    arriving = target.with_suffix(".zip.part")
+    with zipfile.ZipFile(target) as old, zipfile.ZipFile(arriving, "w", zipfile.ZIP_DEFLATED) as new:
+        for item in old.infolist():
+            is_info = item.filename.rpartition("/")[2] == "run.json"
+            new.writestr(item, json.dumps(info, indent=1) + "\n" if is_info else old.read(item), zipfile.ZIP_DEFLATED)
+    arriving.replace(target)
 
 
 def is_sent(run_dir: Path) -> bool:

@@ -93,13 +93,19 @@ def clip(outline: list[Point], r: Region) -> list[Point]:
 
 def inside(outline: list[Point], points: NDArray[np.float64]) -> NDArray[np.bool_]:
     """Which of the points (one per row) lie in a polygon. A slit to a hole counts twice, so it cancels out."""
+    order = np.argsort(points[:, 1], kind="stable")          # by height, so that each edge finds its points at once
+    x, y = points[order].T
     odd = np.zeros(len(points), bool)
-    corners = np.array(outline)
-    for (ax, ay), (bx, by) in zip(np.roll(corners, 1, axis=0), corners):
-        rows = (ay > points[:, 1]) != (by > points[:, 1])
-        if rows.any():
-            odd[rows] ^= points[rows, 0] < ax + (points[rows, 1] - ay) * (bx - ax) / (by - ay)
-    return odd
+    ends = np.array(outline)
+    starts = np.roll(ends, 1, axis=0)
+    first = np.searchsorted(y, np.minimum(starts[:, 1], ends[:, 1]))
+    last = np.searchsorted(y, np.maximum(starts[:, 1], ends[:, 1]))
+    for i in np.nonzero(first < last)[0]:
+        (ax, ay), (bx, by), rows = starts[i], ends[i], slice(first[i], last[i])
+        odd[rows] ^= x[rows] < ax + (y[rows] - ay) * (bx - ax) / (by - ay)
+    out = np.zeros(len(points), bool)
+    out[order] = odd
+    return out
 
 
 def raster(outline: list[Point], grid: Grid) -> NDArray[np.bool_]:

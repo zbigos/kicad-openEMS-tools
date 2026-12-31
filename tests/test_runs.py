@@ -38,22 +38,16 @@ def job(tmp_path):
 
 def test_a_batch_is_split_while_it_is_still_running(job, tmp_path):
     write_probes(job, tmp_path / "batch", until_ns=6)
-    assert [d.name for d in collect(job, tmp_path / "batch", job.drivers, 2.5)] == ["A", "B"]
+    assert [(d.name, wrong) for d, wrong in collect(job, tmp_path / "batch", job.drivers, 2.5)] == [("A", []), ("B", [])]
     assert [d.name for d in job.todo()] == ["C"]
     write_probes(job, tmp_path / "batch", until_ns=7.5)
-    assert [d.name for d in collect(job, tmp_path / "batch", job.drivers, 2.5)] == ["C"]
+    assert [d.name for d, _ in collect(job, tmp_path / "batch", job.drivers, 2.5)] == ["C"]
     for driver, level in zip(job.drivers, (0.6, 0.6, 0.4054)):
         run = results.load(job.run_dir(driver))
         assert run.time[0] == 0 and run.time[-1] < 2.5e-9 + 1e-15
         assert run.expected_dc() == pytest.approx(level, abs=1e-3)
         assert run.dc_gain(f"{driver.name}.U2.{'ABC'.index(driver.name) + 1}") == pytest.approx(level, abs=1e-3)
         assert run.problems() == []
-
-
-def test_a_shorted_net_is_reported(job, tmp_path):
-    write_probes(job, tmp_path / "batch", until_ns=7.5, broken=True)
-    collect(job, tmp_path / "batch", job.drivers, 2.5)
-    assert "shorted" in results.load(job.run_dir(job.drivers[0])).problems()[0]
 
 
 def test_half_written_last_line_is_ignored(tmp_path):

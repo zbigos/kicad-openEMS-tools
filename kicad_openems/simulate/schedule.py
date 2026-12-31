@@ -9,13 +9,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
-from .. import results
 from ..board import Board
 from ..config import Config
 from ..model.nets import Driver
 from ..results import fields
-from . import archive
-from .jobs import Job, collect, last_time
+from . import archive, upkeep
+from .jobs import Job, collect, last_time, ring_down, still_rings
 
 POLL_SECONDS = 1.0
 Say = Callable[[str], None]
@@ -38,6 +37,9 @@ class Running:
     process: subprocess.Popen[bytes]
     log: IO[bytes]
     started: float
+    rejected: bool = False                  # one of its runs was no good
+    cut_short: bool = False                 # a quiet net still rings, so the drivers that are left start anew
+    next_look: float = 0.0                  # simulated seconds at which it may be quiet
     solving_since: float | None = None      # when the first timesteps came in, after the operator build
 
 
@@ -46,11 +48,11 @@ def duration(seconds: float) -> str:
 
 
 def batches_of(config: Config, jobs: list[Job]) -> list[Batch]:
-    """The drivers that still have to run, `config.batch` at a time (0: all of a job together)."""
+    """The drivers that still have to run, `config.batch` at a time (0: all of a job together). With `max_ns` one at a time."""
     out = []
     for job in jobs:
         todo = job.todo()
-        size = config.batch or len(todo) or 1
+        size = 1 if config.pulse.max_ns else config.batch or len(todo) or 1
         for i in range(0, len(todo), size):
             part = todo[i:i + size]
             folder = config.work_dir / "batches" / f"{job.group}.{job.scenario}.{part[0].name}"
@@ -59,11 +61,14 @@ def batches_of(config: Config, jobs: list[Job]) -> list[Batch]:
 
 
 def run(config: Config, board: Board, config_path: Path, jobs: list[Job], parallel: int, threads: int, say: Say = print) -> bool:
-    """Simulate everything that is not done yet. Returns whether all of it worked. Ctrl-C keeps what is finished."""
+    """Simulate everything that is not done yet or is outdated. Returns whether all of it worked.
+
+    Ctrl-C keeps what is finished."""
+    bring_up_to_date(config, board, jobs, say)
     send_finished(config, jobs, say)
     waiting = batches_of(config, jobs)
     total = sum(len(batch.drivers) for batch in waiting)
-    say(f"{sum(len(job.drivers) for job in jobs) - total} runs done, {total} to go in {len(waiting)} batch(es)")
+    say(f"{sum(len(job.selected()) for job in jobs) - total} runs done, {total} to go in {len(waiting)} batch(es)")
     running: list[Running] = []
     ok = True
     try:
@@ -80,7 +85,10 @@ def run(config: Config, board: Board, config_path: Path, jobs: list[Job], parall
                     _collect(config, item, say)
                 if ended:
                     running.remove(item)
-                    ok &= _finish(item, say)
+                    if item.cut_short:
+                        waiting[:0] = _rest(item)
+                    else:
+                        ok &= _finish(item, say)
     except KeyboardInterrupt:
         say("stopping; finished runs are kept, and the same command carries on")
         ok = False
@@ -92,12 +100,25 @@ def run(config: Config, board: Board, config_path: Path, jobs: list[Job], parall
     return send_finished(config, jobs, say) and ok
 
 
+def bring_up_to_date(config: Config, board: Board, jobs: list[Job], say: Say = print) -> None:
+    """After a change to the board or the config: keep the runs that still hold, move the others out of the way."""
+    for job in jobs:
+        state = upkeep.review(job, config, board)
+        for folder in upkeep.confirm(job, state):
+            say(f"archive failed: could not note in the zip of {folder} that the run still holds")
+        if place := upkeep.set_aside(job, config):
+            say(f"outdated  {job.name} [{', '.join(state.outdated)}]: the model has changed. The old runs are now in {place}")
+        if state.unknown:
+            say(f"CHECK  {job.name} [{', '.join(state.unknown)}]: finished before models had a checksum, so nobody can tell "
+                "whether they are up to date. Delete them to have them done again")
+
+
 def _start(batch: Batch, config_path: Path, threads: int, say: Say) -> Running:
     shutil.rmtree(batch.folder, ignore_errors=True)
     batch.folder.mkdir(parents=True)
     log = (batch.folder / "solver.log").open("wb")
     command = [sys.executable, "-m", "kicad_openems", "_solve", str(config_path), batch.job.name, str(batch.folder),
-               str(threads), *(driver.name for driver in batch.drivers)]
+               str(threads), batch.job.facts["model_sha256"], *(driver.name for driver in batch.drivers)]
     say(f"start  {batch.name}")
     return Running(batch, subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT), log, time.time())
 
@@ -117,16 +138,62 @@ def _note_start(item: Running, say: Say) -> None:
 
 
 def _collect(config: Config, item: Running, say: Say) -> None:
-    batch, period = item.batch, config.pulse.time_ns * 1e-9
+    batch, pulse = item.batch, config.pulse
+    period = pulse.time_ns * 1e-9
     probe = batch.folder / "port_ut_0"
-    for driver in collect(batch.job, batch.folder, batch.drivers, config.pulse.time_ns) if item.solving_since else []:
+    if item.rejected or item.cut_short or item.solving_since is None:
+        return
+    if pulse.max_ns:
+        reached = _quiet_after(config, item, say)
+        if reached is None:
+            return
+        period = reached
+    for driver, problems in collect(batch.job, batch.folder, batch.drivers, period * 1e9, strict=not config.fields):
+        for problem in problems:
+            say(f"CHECK  {batch.job.name}/{driver.name}: {problem}")
+        if problems and not config.fields:
+            item.rejected = True
+            say(f"REJECTED {batch.job.name}/{driver.name}: not a result. Stopping this batch, because it would spoil what comes after it. "
+                f"The files are in {batch.job.rejected_dir(driver)}")
+            item.process.terminate()
+            return
         share = min(1.0, last_time(probe) / (period * len(batch.drivers)))
         spent = time.time() - (item.solving_since or item.started)
         left = f", {duration(spent / share * (1 - share))} left in this batch" if share < 0.99 else ""
         say(f"done   {batch.job.name}/{driver.name}{left}")
-        for problem in results.load(batch.job.run_dir(driver)).problems():
-            say(f"CHECK  {batch.job.name}/{driver.name}: {problem}")
         _send(config, batch.job.run_dir(driver), say)
+        if pulse.max_ns:
+            item.process.terminate()                    # it would go on to max_ns
+            return
+        if not config.fields and driver is not batch.drivers[-1] and still_rings(batch.job, driver):
+            say(f"       {batch.job.name}: a net that nothing drives still rings. The next driver starts in a new simulation, from silence")
+            item.cut_short = True
+            item.process.terminate()
+            return
+
+
+def _quiet_after(config: Config, item: Running, say: Say) -> float | None:
+    """With `max_ns`: the simulated seconds after which the only run of a batch can be collected, or None to go on."""
+    job, folder, driver = item.batch.job, item.batch.folder, item.batch.drivers[0]
+    shortest = config.pulse.time_ns * 1e-9
+    at_the_end = item.process.poll() == 0               # asked before reading, so the files are complete. The last sample falls short of max_ns
+    reached = min(last_time(folder / f"port_{kind}_{number}") for number in range(len(job.ports)) for kind in ("ut", "it"))
+    if job.is_done(driver) or reached <= 0 or not at_the_end and reached < max(item.next_look, 0.999 * shortest):
+        return None
+    left = ring_down(job, folder, driver, reached, max(shortest / 5, reached / 20))         # not less than Run.tail() looks at
+    if left is None or at_the_end:
+        return reached
+    say(f"       {item.batch.name}: {left:.2%} still rings after {reached * 1e9:.1f} ns, going on")
+    item.next_look = reached + shortest / 5
+    return None
+
+
+def _rest(item: Running) -> list[Batch]:
+    """A new batch for the drivers that a batch did not get to."""
+    item.log.close()
+    shutil.rmtree(item.batch.folder)
+    left = [driver for driver in item.batch.drivers if not item.batch.job.is_done(driver)]
+    return [Batch(item.batch.job, left, item.batch.folder.with_name(f"{item.batch.job.group}.{item.batch.job.scenario}.{left[0].name}"))]
 
 
 def _log(item: Running) -> str:

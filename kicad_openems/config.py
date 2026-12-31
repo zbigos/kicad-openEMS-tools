@@ -23,6 +23,18 @@ class Scenario:
     """Which part drives, and what every part looks like meanwhile."""
     drive: str
     loads: dict[str, Load]
+    net_loads: dict[str, dict[str, Load]] = field(default_factory=dict)     # {regex: loads} for nets where a part looks different
+
+    def load(self, ref: str, net: str) -> Load | None:
+        """`net` without its sheets. The first expression that matches and has the part counts."""
+        for pattern, loads in self.net_loads.items():
+            if ref in loads and re.fullmatch(pattern, net):
+                return loads[ref]
+        return self.loads.get(ref)
+
+    def refs(self) -> set[str]:
+        """All parts with a load."""
+        return set(self.loads).union(*self.net_loads.values())
 
 
 @dataclass
@@ -32,6 +44,7 @@ class Group:
     nets: list[str] = field(default_factory=list)              # names; or
     nets_regex: str | None = None
     pairs: dict[str, list[str]] = field(default_factory=dict)  # {name: [P net, N net]}, driven differentially
+    quiet: list[str] = field(default_factory=list)             # names: in the model, but nothing drives them
 
 
 @dataclass
@@ -48,6 +61,15 @@ class Mesh:
 class Pulse:
     fmax_ghz: float = 5.0
     time_ns: float = 2.5              # simulated for each driver
+    max_ns: float | None = None       # go on until the nets are quiet, at most so long. Every driver gets a simulation of its own
+
+
+@dataclass
+class Neighbours:
+    """When a signal outside a group is close enough to it to be reported."""
+    gap_mm: float = 0.5
+    length_mm: float = 1.0
+    ignore: str | None = None         # regex: nets that somebody has decided do not matter
 
 
 @dataclass
@@ -65,6 +87,7 @@ class Config:
     stackup: list[Layer] = field(default_factory=list)         # empty: take it from the board
     mesh: Mesh = field(default_factory=Mesh)
     pulse: Pulse = field(default_factory=Pulse)
+    neighbours: Neighbours = field(default_factory=Neighbours)
     archive: Archive = field(default_factory=Archive)
     work_dir: Path = Path("work")
     fields: bool = False              # also record the field under each signal layer
@@ -88,15 +111,23 @@ def load(path: str | Path) -> Config:
     config.work_dir = path.parent / config.work_dir
     config.mesh = _build(Mesh, config.mesh, "mesh")
     config.pulse = _build(Pulse, config.pulse, "pulse")
+    config.neighbours = _build(Neighbours, config.neighbours, "neighbours")
     config.archive = _build(Archive, config.archive, "archive")
     config.stackup = [_build(Layer, layer, f"stackup[{i}]") for i, layer in enumerate(config.stackup)]
     config.groups = {name: _group(name, group) for name, group in _mapping(config.groups, "groups").items()}
+    if config.pulse.max_ns is not None and config.pulse.max_ns < config.pulse.time_ns:
+        raise ValueError("pulse.max_ns must not be below time_ns, the shortest time")
+    if config.pulse.max_ns is not None and config.fields:
+        raise ValueError("pulse.max_ns does not go with fields: all films have the same length")
     if config.field_cells < 1:
         raise ValueError("field_cells must be 1 or more")
     try:
+        name = "ac_ground"
         re.compile(config.ac_ground)
+        name = "neighbours.ignore"
+        re.compile(config.neighbours.ignore or "")
     except re.error as e:
-        raise ValueError(f"ac_ground is not a valid regular expression: {e}") from e
+        raise ValueError(f"{name} is not a valid regular expression: {e}") from e
     return config
 
 
@@ -116,9 +147,18 @@ def _scenario(where: str, raw: Any) -> Scenario:
     scenario = _build(Scenario, raw, where)
     loads = _mapping(scenario.loads, f"{where}.loads")
     scenario.loads = {ref: _build(Load, load, f"{where}.loads.{ref}") for ref, load in loads.items()}
+    if scenario.net_loads:
+        for pattern, some in _mapping(scenario.net_loads, f"{where}.net_loads").items():
+            here = f"{where}.net_loads.{pattern}"
+            try:
+                re.compile(pattern)
+            except re.error as e:
+                raise ValueError(f"{here} is not a valid regular expression: {e}") from e
+            scenario.net_loads[pattern] = {ref: _build(Load, load, f"{here}.{ref}") for ref, load in _mapping(some, here).items()}
     if scenario.drive not in scenario.loads:
         raise ValueError(f"{where}: loads needs an entry for the driving part {scenario.drive}")
-    if bad := [ref for ref, load in scenario.loads.items() if load.ohm <= 0]:
+    every = [*scenario.loads.items(), *(one for some in scenario.net_loads.values() for one in some.items())]
+    if bad := [ref for ref, load in every if load.ohm <= 0]:
         raise ValueError(f"{where}: ohm must be above 0 for {bad}")
     return scenario
 
